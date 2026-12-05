@@ -1,5 +1,6 @@
 package com.aura.phone.core.telecom
 
+import android.content.SharedPreferences
 import com.aura.phone.core.model.CallSessionState
 import com.aura.phone.core.model.CallSnapshot
 import com.aura.phone.core.model.CallState
@@ -31,7 +32,8 @@ class CallPresentationCoordinator(
     private val diagnostics: CallingDiagnostics? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val fsiFallbackDelayMs: Long = 700L,
-    private val launchGuardTimeoutMs: Long = 1_500L
+    private val launchGuardTimeoutMs: Long = 1_500L,
+    private val presentationPreferences: SharedPreferences? = null
 ) {
     private val lock = Any()
 
@@ -39,19 +41,19 @@ class CallPresentationCoordinator(
     val state: StateFlow<CallPresentationState> = _state.asStateFlow()
 
     private var currentSettings: AppSettings = AppSettings()
-    private val knownRingingCallIds = HashSet<String>()
-    private val promotedFromRingingCallIds = HashSet<String>()
+    private enum class AutomaticPresentation { RINGING, LOCKED_RINGING, ONGOING }
+
+    private val automaticRequests = mutableMapOf<String, AutomaticPresentation>()
+    private val minimizedIds = mutableSetOf<String>()
+    private val recoveryKeys = mutableMapOf<String, String?>()
     private var fsiFallbackJob: Job? = null
     private var launchGuardJob: Job? = null
 
     init {
-        callRegistry.addSessionListener { session ->
-            reconcileWithSession(session, reason = "registry_sync")
-        }
+        callRegistry.addSessionListener { reconcileNow("registry_sync") }
+        // Audio and other flow-only updates also refresh the ongoing notification.
         scope.launch {
-            callRegistry.sessionState.collect { session ->
-                reconcileWithSession(session, reason = "session_flow")
-            }
+            callRegistry.sessionState.collect { reconcileNow("session_flow") }
         }
         settingsRepository?.let { repo ->
             scope.launch {
@@ -75,17 +77,6 @@ class CallPresentationCoordinator(
     fun onCallRemoved(callId: String?) {
         synchronized(lock) {
             diagnostics?.record("PRES_REM", callId, "onCallRemoved")
-            if (callId != null) {
-                knownRingingCallIds.remove(callId)
-                promotedFromRingingCallIds.remove(callId)
-                val cur = _state.value
-                if (cur.minimizedCallId == callId) {
-                    _state.value = cur.copy(minimizedCallId = null)
-                }
-                if (callId in cur.pendingAnswerCallIds) {
-                    _state.value = _state.value.copy(pendingAnswerCallIds = cur.pendingAnswerCallIds - callId)
-                }
-            }
             reconcileLocked(callRegistry.sessionState.value, reason = "onCallRemoved")
         }
     }
@@ -116,12 +107,14 @@ class CallPresentationCoordinator(
     fun onCallActivityCreated(callId: String?, intentGeneration: Long = 0L): IntentValidationResult {
         synchronized(lock) {
             val session = callRegistry.sessionState.value
-            val result = validateIntentLocked(session, callId)
+            val result = when {
+                intentGeneration == 0L -> validateIntentLocked(session, callId)
+                intentGeneration == _state.value.generation && callId != null &&
+                    session.calls.any { it.id == callId && !it.state.isTerminated } -> IntentValidationResult.VALID_LIVE
+                else -> IntentValidationResult.STALE_REJECTED
+            }
             diagnostics?.record("PRES_ACT_INTENT", callId, "result=$result intentGen=$intentGeneration")
             if (result == IntentValidationResult.STALE_REJECTED) {
-                if (callId != null && _state.value.attachedPopupCallId == callId) {
-                    dismissPopupLocked("stale_intent_$callId", callId)
-                }
                 return IntentValidationResult.STALE_REJECTED
             }
             // Activity is launching/creating for a valid call: cancel any pending FSI fallback timer immediately
@@ -133,20 +126,19 @@ class CallPresentationCoordinator(
                 if (liveCall != null && (!liveCall.state.isRinging || cur.isPopupAttached)) {
                     dismissPopupLocked("activity_created_$callId", null)
                 }
-                if (cur.minimizedCallId == callId) {
-                    _state.value = _state.value.copy(minimizedCallId = null)
-                }
+                setMinimizedLocked(callId, false)
             }
             return result
         }
     }
 
-    fun onCallActivityVisibilityChanged(visible: Boolean, callId: String? = null) {
+    fun onCallActivityVisibilityChanged(visible: Boolean, callId: String? = null, userLeftCallId: String? = null) {
         synchronized(lock) {
             val prev = _state.value
             val session = callRegistry.sessionState.value
             val resolvedCallId = callId ?: prev.fullScreenCallId ?: session.foregroundCall?.id
             if (visible) {
+                session.calls.filter { !it.state.isTerminated }.forEach { setMinimizedLocked(it.id, false) }
                 cancelAsyncJobsLocked()
                 dismissPopupLocked("fullscreen_became_visible", null)
                 _state.value = _state.value.copy(
@@ -158,9 +150,25 @@ class CallPresentationCoordinator(
                 )
                 diagnostics?.record("PRES_FS_VIS", resolvedCallId, "visible=true gen=${_state.value.generation}")
             } else {
+                val userLeft = userLeftCallId != null
+                val ownerIsDifferentRinging = _state.value.ownerCallId != null &&
+                    _state.value.ownerCallId != userLeftCallId &&
+                    session.calls.any { it.id == _state.value.ownerCallId && it.state.isRinging }
+                val shouldCancelOwner = userLeft && !ownerIsDifferentRinging
+                if (userLeft) {
+                    session.calls
+                        .filter { !it.state.isTerminated && (!it.state.isRinging || it.id == userLeftCallId) }
+                        .forEach { setMinimizedLocked(it.id, true) }
+                    if (shouldCancelOwner) {
+                        nextGenerationLocked()
+                        cancelAsyncJobsLocked()
+                    }
+                }
                 _state.value = _state.value.copy(
                     isFullScreenVisible = false,
-                    fullScreenCallId = null
+                    fullScreenCallId = null,
+                    isCallActivityLaunching = if (shouldCancelOwner) false else _state.value.isCallActivityLaunching,
+                    launchingCallId = if (shouldCancelOwner) null else _state.value.launchingCallId
                 )
                 diagnostics?.record("PRES_FS_VIS", resolvedCallId, "visible=false gen=${_state.value.generation}")
             }
@@ -171,10 +179,9 @@ class CallPresentationCoordinator(
     fun onBringToForegroundRequested(callId: String?) {
         synchronized(lock) {
             val session = callRegistry.sessionState.value
-            val target = callId?.let { id -> session.calls.firstOrNull { it.id == id && !it.state.isTerminated } }
-                ?: session.foregroundCall?.takeIf { !it.state.isTerminated }
+            val target = session.foregroundCall?.takeIf { !it.state.isTerminated && (callId == null || callId == it.id) }
                 ?: return
-            _state.value = _state.value.copy(minimizedCallId = null)
+            setMinimizedLocked(target.id, false)
             dismissPopupLocked("bring_to_foreground", null)
             if (!_state.value.isFullScreenVisible) {
                 launchFullScreenLocked(target.id, reason = "bring_to_foreground")
@@ -187,9 +194,8 @@ class CallPresentationCoordinator(
         synchronized(lock) {
             val session = callRegistry.sessionState.value
             val target = session.calls.firstOrNull { it.id == callId && !it.state.isTerminated }
-            if (target == null) {
-                diagnostics?.record("STALE_EVENT_REJECTED", callId, "Expand rejected: call no longer live (gen=$generationFromIntent)")
-                dismissPopupLocked("stale_expand_$callId", callId)
+            if (target == null || generationFromIntent != 0L && generationFromIntent != _state.value.generation) {
+                diagnostics?.record("STALE_EVENT_REJECTED", callId, "Expand rejected (gen=$generationFromIntent)")
                 return false
             }
             // Atomic transition: dismiss popup & confirm removal BEFORE launching full-screen
@@ -206,7 +212,7 @@ class CallPresentationCoordinator(
                 reconcileLocked(callRegistry.sessionState.value, reason = "expand_revalidation_ended")
                 return false
             }
-            _state.value = _state.value.copy(minimizedCallId = null)
+            setMinimizedLocked(target.id, false)
             val launched = launchFullScreenLocked(callId, reason = "user_expand_popup")
             reconcileLocked(callRegistry.sessionState.value, reason = "user_expand_popup")
             return launched
@@ -222,7 +228,7 @@ class CallPresentationCoordinator(
                 reconcileLocked(session, reason = "minimized_call_missing")
                 return false
             }
-            _state.value = _state.value.copy(minimizedCallId = null)
+            setMinimizedLocked(target.id, false)
             dismissPopupLocked("expand_minimized", null)
             val launched = if (!_state.value.isFullScreenVisible) {
                 launchFullScreenLocked(callId, reason = "expand_minimized")
@@ -243,23 +249,21 @@ class CallPresentationCoordinator(
                 return false
             }
             val gen = nextGenerationLocked()
+            if (!surface.minimizeFullScreenCall(callId, gen)) return false
+            session.calls
+                .filter { !it.state.isTerminated && (!it.state.isRinging || it.id == callId) }
+                .forEach { setMinimizedLocked(it.id, true) }
             _state.value = _state.value.copy(
-                minimizedCallId = callId,
+                isFullScreenVisible = false,
+                fullScreenCallId = null,
                 isCallActivityLaunching = false,
                 launchingCallId = null,
                 pendingTargetMode = if (call.state.isRinging) CallPresentationMode.INCOMING_POPUP else CallPresentationMode.ACTIVE_MINIMIZED,
                 lastTransitionReason = "user_minimize_request"
             )
             cancelAsyncJobsLocked()
-            val minimized = surface.minimizeFullScreenCall(callId, gen)
-            if (minimized) {
-                _state.value = _state.value.copy(
-                    isFullScreenVisible = false,
-                    fullScreenCallId = null
-                )
-                reconcileLocked(callRegistry.sessionState.value, reason = "user_minimized")
-            }
-            return minimized
+            reconcileLocked(callRegistry.sessionState.value, reason = "user_minimized")
+            return true
         }
     }
 
@@ -277,8 +281,8 @@ class CallPresentationCoordinator(
             }
             nextGenerationLocked()
             cancelAsyncJobsLocked()
+            setMinimizedLocked(callId, true)
             _state.value = _state.value.copy(
-                minimizedCallId = callId,
                 isFullScreenVisible = false,
                 fullScreenCallId = null,
                 isCallActivityLaunching = false,
@@ -301,10 +305,7 @@ class CallPresentationCoordinator(
                 dismissPopupLocked("answer_stale_$callId", callId)
                 return
             }
-            _state.value = _state.value.copy(
-                pendingAnswerCallIds = _state.value.pendingAnswerCallIds + callId,
-                minimizedCallId = if (_state.value.minimizedCallId == callId) null else _state.value.minimizedCallId
-            )
+            _state.value = _state.value.copy(pendingAnswerCallIds = _state.value.pendingAnswerCallIds + callId)
             diagnostics?.record("PRES_ANS_REQ", callId, "source=$source")
             if (target.state.isRinging && source.startsWith("NOTIF")) {
                 // Keep popup dismissed immediately only when Telecom leaves RINGING, OR clear notification actions?
@@ -336,7 +337,6 @@ class CallPresentationCoordinator(
                 is CallActionResult.Dispatched -> {
                     // Wait for Telecom callback (or timeout failure via onAnswerTimedOut)
                     if (call != null && !call.state.isRinging) {
-                        _state.value = _state.value.copy(pendingAnswerCallIds = _state.value.pendingAnswerCallIds - callId)
                         reconcileLocked(session, reason = "answer_already_progressed_$source")
                     }
                 }
@@ -380,17 +380,25 @@ class CallPresentationCoordinator(
         }
     }
 
-    private fun reconcileWithSession(session: CallSessionState, reason: String) {
-        synchronized(lock) {
-            reconcileLocked(session, reason = reason)
+    private fun setMinimizedLocked(callId: String, minimized: Boolean) {
+        val current = _state.value
+        if (minimized && callId in current.pendingAnswerCallIds) {
+            _state.value = current.copy(pendingAnswerCallIds = current.pendingAnswerCallIds - callId)
         }
+        val changed = if (minimized) minimizedIds.add(callId) else minimizedIds.remove(callId)
+        if (changed && recoveryKeys[callId] != null) saveMinimizedCallsLocked()
+    }
+
+    private fun saveMinimizedCallsLocked() {
+        val keys = minimizedIds.mapNotNullTo(mutableSetOf()) { recoveryKeys[it] }
+        presentationPreferences?.edit()?.putStringSet("minimized", keys)?.apply()
     }
 
     private fun validateIntentLocked(session: CallSessionState, callId: String?): IntentValidationResult {
         if (callId.isNullOrBlank()) {
             return when {
                 session.calls.any { !it.state.isTerminated } -> IntentValidationResult.VALID_LIVE
-                session.lastTerminatedCall != null && !_state.value.isDeviceLocked && currentSettings.showPostCallScreen ->
+                session.lastTerminatedCall != null && _state.value.isFullScreenVisible && !_state.value.isDeviceLocked && currentSettings.showPostCallScreen ->
                     IntentValidationResult.VALID_POST_CALL
                 else -> IntentValidationResult.STALE_REJECTED
             }
@@ -398,14 +406,8 @@ class CallPresentationCoordinator(
         val liveMatch = session.calls.firstOrNull { it.id == callId && !it.state.isTerminated }
         if (liveMatch != null) return IntentValidationResult.VALID_LIVE
 
-        val anyLiveOther = session.calls.any { !it.state.isTerminated }
-        if (anyLiveOther) {
-            diagnostics?.record("STALE_EVENT_REJECTED", callId, "Ignoring stale callId while another live call exists")
-            dismissPopupLocked("stale_intent_other_live_$callId", callId)
-            return IntentValidationResult.VALID_LIVE
-        }
         val postCall = session.lastTerminatedCall
-        if (postCall != null && postCall.id == callId && !_state.value.isDeviceLocked && currentSettings.showPostCallScreen) {
+        if (postCall != null && postCall.id == callId && _state.value.isFullScreenVisible && !_state.value.isDeviceLocked && currentSettings.showPostCallScreen) {
             return IntentValidationResult.VALID_POST_CALL
         }
         return IntentValidationResult.STALE_REJECTED
@@ -413,15 +415,23 @@ class CallPresentationCoordinator(
 
     private fun reconcileLocked(session: CallSessionState, reason: String) {
         val liveCalls = session.calls.filter { !it.state.isTerminated }
-        val activeIds = session.calls.mapTo(HashSet()) { it.id }
         val liveIds = liveCalls.mapTo(HashSet()) { it.id }
-
-        knownRingingCallIds.retainAll(liveIds)
-        promotedFromRingingCallIds.retainAll(liveIds)
-
-        liveCalls.forEach { snap ->
-            if (snap.state.isRinging) {
-                knownRingingCallIds.add(snap.id)
+        automaticRequests.keys.retainAll(liveIds)
+        for (endedId in (recoveryKeys.keys + minimizedIds) - liveIds) {
+            setMinimizedLocked(endedId, false)
+            recoveryKeys.remove(endedId)
+        }
+        for (call in liveCalls) {
+            // Registry UUIDs last one process. Telecom creation time and SIM survive reattachment.
+            val key = call.creationTimeMillis.takeIf { it > 0 }?.let {
+                "$it|${call.isIncoming}|${call.simAccount?.id.orEmpty()}"
+            }
+            if (call.id in recoveryKeys && recoveryKeys[call.id] == key) continue
+            recoveryKeys[call.id] = key
+            if (key != null && call.id in minimizedIds) {
+                saveMinimizedCallsLocked()
+            } else if (key != null && presentationPreferences?.getStringSet("minimized", emptySet())?.contains(key) == true) {
+                minimizedIds.add(call.id)
             }
         }
 
@@ -430,7 +440,11 @@ class CallPresentationCoordinator(
             val call = liveCalls.firstOrNull { it.id == id }
             call != null && call.state.isRinging
         }
-        val cleanedMinimizedId = cur.minimizedCallId?.takeIf { it in liveIds }
+        val foregroundId = session.foregroundCall?.id
+        for (call in liveCalls) {
+            if (!call.state.isRinging && call.id in cur.pendingAnswerCallIds) setMinimizedLocked(call.id, false)
+        }
+        val cleanedMinimizedId = foregroundId?.takeIf { it in minimizedIds }
         val cleanedFullScreenId = if (cur.isFullScreenVisible) {
             session.foregroundCall?.id ?: cur.fullScreenCallId
         } else null
@@ -458,17 +472,6 @@ class CallPresentationCoordinator(
             dismissPopupLocked("no_ringing_calls_$reason", null)
         }
 
-        // Check if an incoming call was answered (from notification, Bluetooth, wearable, etc.)
-        val nonRingingFg = fgCall?.takeIf { !it.state.isTerminated && !it.state.isRinging }
-        var forcePromoteAnswered = false
-        if (nonRingingFg != null &&
-            knownRingingCallIds.contains(nonRingingFg.id) &&
-            promotedFromRingingCallIds.add(nonRingingFg.id)
-        ) {
-            forcePromoteAnswered = true
-            _state.value = _state.value.copy(minimizedCallId = null)
-        }
-
         // No live calls remaining
         if (liveCalls.isEmpty()) {
             cancelAsyncJobsLocked()
@@ -481,9 +484,7 @@ class CallPresentationCoordinator(
                 !_state.value.isDeviceLocked &&
                 currentSettings.showPostCallScreen &&
                 _state.value.isFullScreenVisible
-            if (!showPostCall && terminated == null) {
-                surface.stopAllCallNotifications("session_empty_$reason")
-            }
+            surface.stopAllCallNotifications("session_empty_$reason")
             val nextMode = if (showPostCall) CallPresentationMode.POST_CALL else CallPresentationMode.NONE
             _state.value = _state.value.copy(
                 mode = nextMode,
@@ -502,6 +503,14 @@ class CallPresentationCoordinator(
         val stateSnapshot = _state.value
         val canNotify = surface.canShowIncomingNotifications()
 
+        val locked = stateSnapshot.isDeviceLocked || !stateSnapshot.isScreenInteractive
+        val request = when {
+            !primaryCall.state.isRinging -> AutomaticPresentation.ONGOING
+            locked -> AutomaticPresentation.LOCKED_RINGING
+            else -> AutomaticPresentation.RINGING
+        }
+        val alreadyRequested = automaticRequests[primaryCall.id] == request
+        val minimized = primaryCall.id in minimizedIds
         if (primaryCall.state.isRinging) {
             val hasOtherNonRinging = liveCalls.any { it.id != primaryCall.id && !it.state.isRinging }
             val isLaunchingThis = stateSnapshot.isCallActivityLaunching &&
@@ -512,10 +521,14 @@ class CallPresentationCoordinator(
                     // Never open popup over already visible or in-flight full-screen UI (e.g. Call Waiting, Dialer stop race, or unlock)
                     if (hasOtherNonRinging) CallPresentationMode.ACTIVE_FULLSCREEN else CallPresentationMode.INCOMING_FULLSCREEN
                 }
-                stateSnapshot.isDeviceLocked || !stateSnapshot.isScreenInteractive -> {
+                minimized -> CallPresentationMode.INCOMING_POPUP
+                locked && stateSnapshot.attachedPopupCallId == primaryCall.id &&
+                    stateSnapshot.popupSignature?.contains("|fsi") == true -> CallPresentationMode.INCOMING_FULLSCREEN
+                alreadyRequested -> CallPresentationMode.INCOMING_POPUP
+                locked -> {
                     CallPresentationMode.INCOMING_FULLSCREEN
                 }
-                stateSnapshot.isDialerInForeground && stateSnapshot.minimizedCallId != primaryCall.id -> {
+                stateSnapshot.isDialerInForeground -> {
                     if (hasOtherNonRinging) CallPresentationMode.ACTIVE_FULLSCREEN else CallPresentationMode.INCOMING_FULLSCREEN
                 }
                 canNotify -> {
@@ -560,7 +573,10 @@ class CallPresentationCoordinator(
                     } else {
                         // Notification popup failed -> safe single fallback to full-screen via coordinator
                         _state.value = _state.value.copy(lastError = "Popup notification failed; using full-screen")
-                        transitionToFullScreenLocked(primaryCall, CallPresentationMode.INCOMING_FULLSCREEN, reason = "popup_post_failed", allowFsiFallback = false)
+                        if (!minimized && !alreadyRequested) {
+                            automaticRequests[primaryCall.id] = request
+                            transitionToFullScreenLocked(primaryCall, CallPresentationMode.INCOMING_FULLSCREEN, reason = "popup_post_failed", allowFsiFallback = false)
+                        }
                     }
                 } else {
                     _state.value = _state.value.copy(
@@ -571,6 +587,7 @@ class CallPresentationCoordinator(
                     )
                 }
             } else {
+                automaticRequests[primaryCall.id] = request
                 // INCOMING_FULLSCREEN or ACTIVE_FULLSCREEN (call waiting)
                 transitionToFullScreenLocked(
                     call = primaryCall,
@@ -581,15 +598,14 @@ class CallPresentationCoordinator(
             }
         } else {
             // Non-ringing foreground call: DIALING, CONNECTING, ACTIVE, ON_HOLD, DISCONNECTING
-            cancelAsyncJobsLocked()
+            fsiFallbackJob?.cancel()
             if (_state.value.isPopupAttached) {
                 dismissPopupLocked("call_left_ringing_$reason", null)
             }
-            val isMinimized = _state.value.minimizedCallId == primaryCall.id &&
-                !forcePromoteAnswered &&
-                !primaryCall.state.isDialingOrConnecting
+            val awaitingLaunch = stateSnapshot.isCallActivityLaunching && stateSnapshot.launchingCallId == primaryCall.id
             val targetMode = when {
-                isMinimized -> CallPresentationMode.ACTIVE_MINIMIZED
+                !stateSnapshot.isFullScreenVisible && (minimized || alreadyRequested && !awaitingLaunch) ->
+                    CallPresentationMode.ACTIVE_MINIMIZED
                 primaryCall.state.isDialingOrConnecting && !primaryCall.isIncoming -> CallPresentationMode.OUTGOING_FULLSCREEN
                 else -> CallPresentationMode.ACTIVE_FULLSCREEN
             }
@@ -603,6 +619,7 @@ class CallPresentationCoordinator(
                     lastTransitionReason = reason
                 )
             } else {
+                automaticRequests[primaryCall.id] = request
                 transitionToFullScreenLocked(
                     call = primaryCall,
                     targetMode = targetMode,
@@ -652,6 +669,7 @@ class CallPresentationCoordinator(
         val alreadyLaunchingThis = cur.isCallActivityLaunching && cur.launchingCallId == call.id
 
         if (alreadyShowingThisOrVisible) {
+            setMinimizedLocked(call.id, false)
             _state.value = _state.value.copy(
                 mode = targetMode,
                 ownerCallId = call.id,
@@ -716,6 +734,7 @@ class CallPresentationCoordinator(
         reason: String,
         intentAction: String? = null
     ): Boolean {
+        if (_state.value.isCallActivityLaunching && _state.value.launchingCallId == callId) return true
         launchFullScreenLocked(callId, reason, intentAction, returnGen = false)
         return _state.value.isCallActivityLaunching
     }

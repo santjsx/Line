@@ -171,6 +171,7 @@ class AuraApplication : Application() {
             callRegistry = callRegistry,
             surface = presentationSurfaceAdapter,
             settingsRepository = settingsRepository,
+            presentationPreferences = getSharedPreferences("call_presentation", MODE_PRIVATE),
             diagnostics = callingDiagnostics
         )
         callActionDispatcher.presentationCoordinator = callPresentationCoordinator

@@ -118,7 +118,8 @@ data class CallSnapshot(
     val conferenceParticipants: List<ConferenceParticipant> = emptyList(),
     val contactId: Long? = null,
     val contactLookupKey: String? = null,
-    val contactLookupUri: String? = null
+    val contactLookupUri: String? = null,
+    val creationTimeMillis: Long = 0L
 ) {
     /**
      * Compute duration from monotonic elapsedRealtime when available, or explicit wall-clock [nowMillis] for tests.

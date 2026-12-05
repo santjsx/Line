@@ -623,7 +623,8 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .isolateBackgroundWhen(hasBlockingOverlay)
                         ) {
-                            val ongoingBannerCall = sessionState.calls.firstOrNull { !it.state.isTerminated && !it.state.isRinging }
+                            val ongoingBannerCall = sessionState.foregroundCall?.takeIf { !it.state.isTerminated && !it.state.isRinging }
+                                ?: sessionState.calls.firstOrNull { !it.state.isTerminated && !it.state.isRinging }
                             val showOngoingBanner = ongoingBannerCall != null && !presentationState.isFullScreenVisible
                             val showFsiBanner = !canUseFullScreenIntent
                             val hasTopBanner = showOngoingBanner || showFsiBanner

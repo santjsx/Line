@@ -44,6 +44,7 @@ import com.aura.phone.core.designsystem.theme.AuraTheme
 import com.aura.phone.core.model.CallState
 import com.aura.phone.core.notification.CallNotificationManager
 import com.aura.phone.core.telecom.AndroidPresentationSurfaceAdapter
+import com.aura.phone.core.telecom.CallPresentationMode
 import com.aura.phone.core.telecom.IncomingUiVisibility
 import com.aura.phone.core.telecom.IntentValidationResult
 import com.aura.phone.core.telecom.PhoneNumberSanitizer
@@ -67,11 +68,15 @@ class CallActivity : ComponentActivity() {
     private var pendingAnswerCallId by mutableStateOf<String?>(null)
     private var lockRefreshTrigger by mutableIntStateOf(0)
 
+    private var userLeftCallId: String? = null
+    private var suppressVisibilityOnStaleResume: Boolean = false
+    private var shownPostCallId: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         (app.presentationSurfaceAdapter as? AndroidPresentationSurfaceAdapter)?.attachCallActivity(this)
         syncCoordinatorDeviceState()
-        if (handleCallIntent(intent, finishIfStale = true)) {
+        if (savedInstanceState == null && handleCallIntent(intent, finishIfStale = true)) {
             return
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -79,6 +84,7 @@ class CallActivity : ComponentActivity() {
 
         setContent {
             val uiState by callViewModel.uiState.collectAsState()
+            val presentationState by app.callPresentationCoordinator.state.collectAsState()
             val appSettings = uiState.appSettings
             SideEffect {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -149,9 +155,13 @@ class CallActivity : ComponentActivity() {
                     postCallSnapshot?.id,
                     isLocked,
                     uiState.hasAttachedCall,
-                    appSettings.showPostCallScreen
+                    appSettings.showPostCallScreen,
+                    presentationState.mode
                 ) {
                     val hasAnyLiveCall = sessionState.calls.any { !it.state.isTerminated }
+                    if (hasAnyLiveCall) {
+                        shownPostCallId = null
+                    }
                     if (!hasAnyLiveCall && !uiState.hasAttachedCall && postCallSnapshot == null) {
                         delay(1500L)
                         val latest = callViewModel.uiState.value
@@ -166,6 +176,15 @@ class CallActivity : ComponentActivity() {
                     }
 
                     if (!hasAnyLiveCall && postCallSnapshot != null) {
+                        if (!presentationState.isFullScreenVisible &&
+                            presentationState.mode != CallPresentationMode.POST_CALL &&
+                            shownPostCallId != postCallSnapshot.id
+                        ) {
+                            callViewModel.onIntent(CallUiIntent.ClearPostCall)
+                            if (!isFinishing && !isDestroyed) finish()
+                            return@LaunchedEffect
+                        }
+                        shownPostCallId = postCallSnapshot.id
                         val duration = uiState.frozenDurationSeconds ?: postCallSnapshot.finalDurationSeconds ?: 0L
                         val wasConnected = duration > 0L || postCallSnapshot.connectTimeMillis > 0L
                         val wasMissedOrUnanswered = postCallSnapshot.isIncoming && !wasConnected
@@ -422,10 +441,21 @@ class CallActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (handleCallIntent(intent, finishIfStale = false)) {
+            if (!app.callPresentationCoordinator.state.value.isFullScreenVisible) {
+                suppressVisibilityOnStaleResume = true
+                if (app.callRegistry.sessionState.value.calls.any { !it.state.isTerminated }) {
+                    moveTaskToBack(true)
+                } else if (!isFinishing && !isDestroyed) {
+                    finish()
+                }
+            }
+            return
+        }
+        suppressVisibilityOnStaleResume = false
         setIntent(intent)
         syncCoordinatorDeviceState()
         applyCallWindowFlags(keepScreenOn = true)
-        handleCallIntent(intent, finishIfStale = false)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -440,18 +470,10 @@ class CallActivity : ComponentActivity() {
     private fun handleCallIntent(intent: Intent, finishIfStale: Boolean): Boolean {
         val id = intent.getStringExtra(EXTRA_CALL_ID)
         val gen = intent.getLongExtra(EXTRA_GENERATION, 0L)
-        if (intent.action == CallNotificationManager.ACTION_SHOW_INCOMING_CALL && !id.isNullOrBlank()) {
-            val validation = app.callPresentationCoordinator.onCallActivityCreated(id, gen)
-            if (validation == IntentValidationResult.STALE_REJECTED) {
-                if (finishIfStale && !isFinishing) finish()
-                return finishIfStale
-            }
-        } else {
-            val validation = app.callPresentationCoordinator.onCallActivityCreated(id, gen)
-            if (validation == IntentValidationResult.STALE_REJECTED && finishIfStale) {
-                if (!isFinishing) finish()
-                return true
-            }
+        val validation = app.callPresentationCoordinator.onCallActivityCreated(id, gen)
+        if (validation == IntentValidationResult.STALE_REJECTED) {
+            if (finishIfStale && !isFinishing) finish()
+            return true
         }
 
         if (!id.isNullOrBlank()) {
@@ -502,9 +524,25 @@ class CallActivity : ComponentActivity() {
         }
     }
 
+    private fun finishIfEndedWhileMinimized(): Boolean {
+        if (suppressVisibilityOnStaleResume) return true
+        if (callViewModel.uiState.value.hasAttachedCall &&
+            app.callRegistry.sessionState.value.calls.none { !it.state.isTerminated } &&
+            app.callPresentationCoordinator.state.value.mode != CallPresentationMode.POST_CALL &&
+            shownPostCallId == null
+        ) {
+            suppressVisibilityOnStaleResume = true
+            callViewModel.onIntent(CallUiIntent.ClearPostCall)
+            if (!isFinishing && !isDestroyed) finish()
+            return true
+        }
+        return false
+    }
+
     override fun onStart() {
         super.onStart()
         (app.presentationSurfaceAdapter as? AndroidPresentationSurfaceAdapter)?.attachCallActivity(this)
+        if (finishIfEndedWhileMinimized()) return
         syncCoordinatorDeviceState()
         IncomingUiVisibility.setCallActivityVisible(true)
         app.callPresentationCoordinator.onCallActivityVisibilityChanged(
@@ -515,6 +553,8 @@ class CallActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (finishIfEndedWhileMinimized()) return
+        userLeftCallId = null
         com.aura.phone.core.notification.FloatingCallBubbleService.resetHiddenForCall()
         syncCoordinatorDeviceState()
         IncomingUiVisibility.setCallActivityVisible(true)
@@ -524,12 +564,25 @@ class CallActivity : ComponentActivity() {
         )
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        userLeftCallId = app.callPresentationCoordinator.state.value.fullScreenCallId
+    }
+
     override fun onStop() {
+        val leftId = userLeftCallId
+        userLeftCallId = null
+        if (suppressVisibilityOnStaleResume) {
+            suppressVisibilityOnStaleResume = false
+            super.onStop()
+            return
+        }
         if (!isChangingConfigurations) {
             IncomingUiVisibility.setCallActivityVisible(false)
             app.callPresentationCoordinator.onCallActivityVisibilityChanged(
                 visible = false,
-                callId = currentVisibleCallId()
+                callId = currentVisibleCallId(),
+                userLeftCallId = leftId
             )
         }
         super.onStop()
@@ -537,11 +590,6 @@ class CallActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (!isChangingConfigurations) {
-            IncomingUiVisibility.setCallActivityVisible(false)
-            app.callPresentationCoordinator.onCallActivityVisibilityChanged(
-                visible = false,
-                callId = currentVisibleCallId()
-            )
             (app.presentationSurfaceAdapter as? AndroidPresentationSurfaceAdapter)?.detachCallActivity(this)
         }
         app.ttsAnnouncer.stop()

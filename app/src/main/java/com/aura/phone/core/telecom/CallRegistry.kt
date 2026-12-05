@@ -656,6 +656,7 @@ class CallRegistry(
             isIncoming = isIncoming,
             simAccount = simAccount,
             connectTimeMillis = connectTime,
+            creationTimeMillis = details?.creationTimeMillis ?: 0L,
             connectElapsedRealtimeMillis = elapsedConnectAnchor,
             capabilities = CallCapabilities(
                 canHold = canHold,

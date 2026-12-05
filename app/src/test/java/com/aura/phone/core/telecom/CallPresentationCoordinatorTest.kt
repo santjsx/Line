@@ -1,9 +1,12 @@
 package com.aura.phone.core.telecom
 
+import android.content.SharedPreferences
 import android.net.Uri
 import android.telecom.Call
 import android.telecom.DisconnectCause
 import android.telecom.TelecomManager
+import com.aura.phone.core.model.AudioEndpointInfo
+import com.aura.phone.core.model.AudioRoute
 import com.aura.phone.core.model.CallSessionState
 import com.aura.phone.core.model.CallSnapshot
 import com.aura.phone.core.model.CallState
@@ -682,6 +685,144 @@ class CallPresentationCoordinatorTest {
     }
 
     @Test
+    fun homeWhileConnectingKeepsTheRemoteAnswerHoldAndDisconnectInTheBackground() = runTest {
+        val registry = CallRegistry()
+        val surface = FakeSurfaceAdapter()
+        val coord = CallPresentationCoordinator(registry, surface, scope = backgroundScope)
+        val call = mockCall(Call.STATE_CONNECTING, incoming = false)
+        val id = registry.registerCall(call)
+        coord.onCallActivityVisibilityChanged(true, id)
+        coord.onCallActivityVisibilityChanged(false, id, userLeftCallId = id)
+
+        for (state in listOf(Call.STATE_DIALING, Call.STATE_ACTIVE, Call.STATE_HOLDING)) {
+            every { call.state } returns state
+            registry.updateCallState()
+            registry.updateMuteState(true)
+            coord.reconcileNow("details_refresh")
+            assertEquals(CallPresentationMode.ACTIVE_MINIMIZED, coord.state.value.mode)
+            assertTrue(surface.isOngoingServiceRunning)
+        }
+        repeat(2) {
+            assertEquals(IntentValidationResult.VALID_LIVE, coord.onCallActivityCreated(id))
+            coord.onCallActivityVisibilityChanged(true, id)
+            assertNull(coord.state.value.minimizedCallId)
+            coord.onCallActivityVisibilityChanged(false, id, userLeftCallId = id)
+        }
+        every { call.state } returns Call.STATE_DISCONNECTED
+        registry.updateCallState()
+        assertEquals(CallPresentationMode.NONE, coord.state.value.mode)
+        assertEquals(IntentValidationResult.STALE_REJECTED, coord.onCallActivityCreated(id))
+        assertEquals(1, surface.fullScreenLaunchCount)
+    }
+
+    @Test
+    fun minimizedRingingCallKeepsNotificationAndIgnoresObsoleteLaunchUntilAnsweredFromNotification() = runTest {
+        val registry = CallRegistry()
+        val surface = FakeSurfaceAdapter()
+        val coord = CallPresentationCoordinator(registry, surface, scope = backgroundScope)
+        coord.onDeviceStateChanged(isLocked = true, isScreenInteractive = true)
+        val call = mockCall()
+        val id = registry.registerCall(call)
+        val obsolete = coord.state.value.generation
+        coord.onCallActivityVisibilityChanged(true, id)
+        coord.onCallActivityVisibilityChanged(false, id, userLeftCallId = id)
+        coord.onDeviceStateChanged(isLocked = false, isScreenInteractive = true)
+        coord.onDeviceStateChanged(isLocked = true, isScreenInteractive = false)
+        advanceTimeBy(2_000)
+        assertEquals(IntentValidationResult.STALE_REJECTED, coord.onCallActivityCreated(id, obsolete))
+        assertEquals(id, surface.popupCallId)
+        assertFalse(surface.popupUsesFsi)
+        assertEquals(1, surface.fullScreenLaunchCount)
+
+        coord.onAnswerRequested(id, "dispatcher")
+        every { call.state } returns Call.STATE_ACTIVE
+        repeat(4) { registry.updateCallState() }
+        assertEquals(2, surface.fullScreenLaunchCount)
+        assertFalse(surface.isPopupVisible)
+        assertNull(coord.state.value.minimizedCallId)
+    }
+
+    @Test
+    fun leavingAfterAnswerWinsOverDelayedTelecomConfirmation() = runTest {
+        val registry = CallRegistry()
+        val surface = FakeSurfaceAdapter()
+        val coord = CallPresentationCoordinator(registry, surface, scope = backgroundScope)
+        coord.onDialerForegroundChanged(true)
+        val call = mockCall()
+        val id = registry.registerCall(call)
+        coord.onCallActivityVisibilityChanged(true, id)
+        coord.onAnswerRequested(id, "dispatcher")
+        coord.onCallActivityVisibilityChanged(false, id, userLeftCallId = id)
+        every { call.state } returns Call.STATE_ACTIVE
+        registry.updateCallState()
+        assertEquals(CallPresentationMode.ACTIVE_MINIMIZED, coord.state.value.mode)
+        assertEquals(1, surface.fullScreenLaunchCount)
+    }
+
+    @Test
+    fun interruptedActivityAndExpiredLaunchDoNotCreateAnotherAutomaticRequest() = runTest {
+        val registry = CallRegistry()
+        val surface = FakeSurfaceAdapter()
+        val coord = CallPresentationCoordinator(registry, surface, scope = backgroundScope)
+        val id = registry.registerCall(mockCall(Call.STATE_ACTIVE))
+        advanceTimeBy(2_000)
+        coord.reconcileNow()
+        assertEquals(1, surface.fullScreenLaunchCount)
+        coord.onCallActivityVisibilityChanged(true, id)
+        coord.onCallActivityVisibilityChanged(false, id)
+        assertNull(coord.state.value.minimizedCallId)
+        coord.reconcileNow()
+        assertEquals(1, surface.fullScreenLaunchCount)
+        coord.onBringToForegroundRequested(id)
+        coord.onBringToForegroundRequested(id)
+        assertEquals(2, surface.fullScreenLaunchCount)
+    }
+
+    @Test
+    fun processReattachmentRestoresOnlyTheMinimizedCallAndStillPresentsCallWaiting() = runTest {
+        val prefs = mockk<SharedPreferences>()
+        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+        var savedKeys = emptySet<String>()
+        every { prefs.getStringSet("minimized", any()) } answers { savedKeys }
+        every { prefs.edit() } returns editor
+        every { editor.putStringSet("minimized", any()) } answers {
+            savedKeys = secondArg()
+            editor
+        }
+
+        val first = CallRegistry()
+        val coord = CallPresentationCoordinator(first, FakeSurfaceAdapter(), scope = backgroundScope, presentationPreferences = prefs)
+        val call = mockCall(Call.STATE_ACTIVE)
+        every { call.details.creationTimeMillis } returns 1000L
+        every { call.details.accountHandle.id } returns "sim-one"
+        val id = first.registerCall(call)
+        coord.onCallActivityVisibilityChanged(true, id)
+        coord.onCallActivityVisibilityChanged(false, id, userLeftCallId = id)
+
+        val rebound = CallRegistry()
+        val surface = FakeSurfaceAdapter()
+        val restored = CallPresentationCoordinator(rebound, surface, scope = backgroundScope, presentationPreferences = prefs)
+        val restoredId = rebound.registerCall(call)
+        assertEquals(restoredId, restored.state.value.minimizedCallId)
+        assertEquals(0, surface.fullScreenLaunchCount)
+        val waiting = mockCall(Call.STATE_RINGING)
+        every { waiting.details.creationTimeMillis } returns 1000L
+        every { waiting.details.accountHandle.id } returns "sim-two"
+        restored.onDeviceStateChanged(isLocked = true, isScreenInteractive = false)
+        val waitingId = rebound.registerCall(waiting)
+        assertEquals(waitingId, surface.lastLaunchedCallId)
+        val staleGeneration = restored.state.value.generation
+        rebound.unregisterCall(waiting)
+        assertEquals(IntentValidationResult.STALE_REJECTED, restored.onCallActivityCreated(waitingId, staleGeneration))
+        advanceTimeBy(2_000)
+        assertEquals(restoredId, restored.state.value.minimizedCallId)
+        assertEquals(1, surface.fullScreenLaunchCount)
+        assertFalse(surface.isPopupVisible)
+        rebound.unregisterCall(call)
+        assertTrue(savedKeys.isEmpty())
+    }
+
+    @Test
     fun requestMinimizeForAddCallRejectsRingingOrTerminatedCall() = runTest {
         val registry = CallRegistry()
         val surface = FakeSurfaceAdapter()
@@ -691,5 +832,116 @@ class CallPresentationCoordinatorTest {
         val ringingId = registry.registerCall(ringingCall)
         assertFalse(coord.requestMinimizeForAddCall(ringingId))
         assertFalse(coord.requestMinimizeForAddCall("non-existent-id"))
+    }
+
+    @Test
+    fun minimizingWithActiveAndHeldCallsKeepsHeldCallMinimizedWhenActiveEndsAndAllowsExpandingHeldCall() = runTest {
+        val registry = CallRegistry()
+        val surface = FakeSurfaceAdapter()
+        val coord = CallPresentationCoordinator(registry, surface, FakeSettingsRepo(), CallingDiagnostics(true), backgroundScope)
+
+        val heldCall = mockCall(Call.STATE_HOLDING, number = "5550111", incoming = false)
+        val activeCall = mockCall(Call.STATE_ACTIVE, number = "5550222", incoming = false)
+        val heldId = registry.registerCall(heldCall)
+        val activeId = registry.registerCall(activeCall)
+        coord.onCallActivityVisibilityChanged(true, activeId)
+        val launchesBeforeMinimize = surface.fullScreenLaunchCount
+
+        // Minimize whole multi-call UI via Home
+        coord.onCallActivityVisibilityChanged(false, activeId, userLeftCallId = activeId)
+        assertEquals(CallPresentationMode.ACTIVE_MINIMIZED, coord.state.value.mode)
+
+        // Active call ends while minimized -> held call MUST stay minimized, not force-open CallActivity
+        registry.unregisterCall(activeCall)
+        coord.onCallRemoved(activeId)
+        assertEquals(CallPresentationMode.ACTIVE_MINIMIZED, coord.state.value.mode)
+        assertEquals(heldId, coord.state.value.minimizedCallId)
+        assertEquals(launchesBeforeMinimize, surface.fullScreenLaunchCount)
+
+        // Explicit banner/notification return expands the held call and passes generation validation
+        assertTrue(coord.requestExpandMinimizedCall(heldId))
+        val gen = coord.state.value.generation
+        assertEquals(IntentValidationResult.VALID_LIVE, coord.onCallActivityCreated(heldId, gen))
+        assertEquals(launchesBeforeMinimize + 1, surface.fullScreenLaunchCount)
+        assertMutualExclusivityInvariant(coord, surface)
+    }
+
+    @Test
+    fun audioRouteBluetoothDetailsAndBackgroundEndNeverRelaunchAndSubsequentCallPresentsNormally() = runTest {
+        val registry = CallRegistry()
+        val surface = FakeSurfaceAdapter()
+        val coord = CallPresentationCoordinator(registry, surface, FakeSettingsRepo(), CallingDiagnostics(true), backgroundScope)
+
+        val call1 = mockCall(Call.STATE_ACTIVE, number = "5550444", incoming = false)
+        val id1 = registry.registerCall(call1)
+        coord.onCallActivityVisibilityChanged(true, id1)
+        coord.onCallActivityVisibilityChanged(false, id1, userLeftCallId = id1)
+        assertEquals(1, surface.fullScreenLaunchCount)
+
+        // Audio route / speaker / mute / Bluetooth / contact details / rapid state callbacks while minimized
+        registry.updateAvailableEndpoints(
+            listOf(
+                AudioEndpointInfo("ep-ear", "Earpiece", AudioRoute.EARPIECE, isActive = false),
+                AudioEndpointInfo("ep-bt", "Pixel Buds", AudioRoute.BLUETOOTH, isActive = true)
+            )
+        )
+        registry.updateCallEndpoint(AudioEndpointInfo("ep-spk", "Speaker", AudioRoute.SPEAKER, isActive = true))
+        registry.updateMuteState(true)
+        registry.updateCallerIdentity(id1, "5550444", "Alex", isSavedContact = true)
+        repeat(5) { registry.updateCallState() }
+        advanceUntilIdle()
+        assertEquals(1, surface.fullScreenLaunchCount)
+        assertEquals(CallPresentationMode.ACTIVE_MINIMIZED, coord.state.value.mode)
+
+        // Remote party disconnects while minimized -> stops call notifications, no post-call launch
+        @Suppress("DEPRECATION")
+        every { call1.state } returns Call.STATE_DISCONNECTED
+        registry.updateCallState()
+        registry.unregisterCall(call1)
+        coord.onCallRemoved(id1)
+        assertEquals(CallPresentationMode.NONE, coord.state.value.mode)
+        assertTrue(surface.stopAllCount >= 1)
+        assertEquals(1, surface.fullScreenLaunchCount)
+
+        // Subsequent new incoming call still presents normally (no permanent suppression)
+        coord.onDeviceStateChanged(isLocked = true, isScreenInteractive = true)
+        val call2 = mockCall(Call.STATE_RINGING, number = "5550555", incoming = true)
+        val id2 = registry.registerCall(call2)
+        coord.onCallAdded(id2)
+        assertEquals(CallPresentationMode.INCOMING_FULLSCREEN, coord.state.value.mode)
+        assertEquals(2, surface.fullScreenLaunchCount)
+        assertEquals(id2, surface.lastLaunchedCallId)
+        assertMutualExclusivityInvariant(coord, surface)
+    }
+
+    @Test
+    fun leavingWhilePrimaryCallDisconnectsStillMinimizesRemainingCall() = runTest {
+        val registry = CallRegistry()
+        val surface = FakeSurfaceAdapter()
+        val coord = CallPresentationCoordinator(registry, surface, FakeSettingsRepo(), CallingDiagnostics(true), backgroundScope)
+
+        val call1 = mockCall(Call.STATE_ACTIVE, number = "5550601", incoming = false)
+        val id1 = registry.registerCall(call1)
+        coord.onCallAdded(id1)
+        coord.onCallActivityVisibilityChanged(true, id1)
+        val launchesBeforeLeave = surface.fullScreenLaunchCount
+
+        // Call 2 arrives while CallActivity is visible (never presented as ONGOING yet), then becomes held
+        val call2 = mockCall(Call.STATE_RINGING, number = "5550602", incoming = true)
+        val id2 = registry.registerCall(call2)
+        coord.onCallAdded(id2)
+        @Suppress("DEPRECATION")
+        every { call2.state } returns Call.STATE_HOLDING
+        registry.updateCallState()
+
+        // User leaves CallActivity while Call 1 is foreground, and Call 1 disconnects before onStop arrives
+        registry.unregisterCall(call1)
+        coord.onCallRemoved(id1)
+        coord.onCallActivityVisibilityChanged(false, id2, userLeftCallId = id1)
+
+        assertEquals(CallPresentationMode.ACTIVE_MINIMIZED, coord.state.value.mode)
+        assertEquals(id2, coord.state.value.minimizedCallId)
+        assertEquals(launchesBeforeLeave, surface.fullScreenLaunchCount)
+        assertMutualExclusivityInvariant(coord, surface)
     }
 }

@@ -273,8 +273,17 @@ class CallNotificationManager(private val context: Context) {
             builder.setFullScreenIntent(fullScreenPendingIntent, true)
         }
 
-        val notification = builder.build()
-        safeNotify(NOTIFICATION_ID_BASE + 1, notification)
+        try {
+            safeNotify(NOTIFICATION_ID_BASE + 1, builder.build())
+        } catch (e: IllegalArgumentException) {
+            if (useFullScreenIntent || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) throw e
+            // Some platforms require an FGS or FSI for CallStyle. Keep the standalone
+            // heads-up notification actionable without turning a refresh into a launch.
+            builder.setStyle(null)
+                .addAction(R.drawable.ic_line_call_end, context.getString(R.string.action_decline), declinePendingIntent)
+                .addAction(R.drawable.ic_line_call, context.getString(R.string.action_answer), answerPendingIntent)
+            safeNotify(NOTIFICATION_ID_BASE + 1, builder.build())
+        }
     }
 
     internal fun ongoingNotification(
