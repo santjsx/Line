@@ -42,14 +42,24 @@ data class CallPresentationState(
     val isDialerInForeground: Boolean = false,
     val isDeviceLocked: Boolean = false,
     val isScreenInteractive: Boolean = true,
+    val presentationDecision: IncomingPresentationDecision? = null,
+    val bannerTarget: IncomingBannerTarget = IncomingBannerTarget.NONE,
+    val foregroundContext: ForegroundAppContext = ForegroundAppContext.UNKNOWN,
     val minimizedCallId: String? = null,
     val pendingAnswerCallIds: Set<String> = emptySet(),
     val invariantViolationCount: Int = 0,
     val lastTransitionReason: String = "init",
     val lastError: String? = null
 ) {
+    val isInAppBannerVisible: Boolean
+        get() = mode == CallPresentationMode.INCOMING_POPUP &&
+            bannerTarget == IncomingBannerTarget.APP_COMPOSE_BANNER &&
+            !isFullScreenVisible
+
     val hasSimultaneousPresentationViolation: Boolean
-        get() = isPopupAttached && isFullScreenVisible
+        get() = (isPopupAttached && isFullScreenVisible) ||
+            (bannerTarget == IncomingBannerTarget.APP_COMPOSE_BANNER &&
+                (isPopupAttached || isFullScreenVisible))
 }
 
 /**
@@ -58,6 +68,7 @@ data class CallPresentationState(
  */
 interface PresentationSurfaceAdapter {
     fun canShowIncomingNotifications(): Boolean
+    fun canUseFullScreenIntent(): Boolean = true
     fun showIncomingPopup(call: CallSnapshot, generation: Long, useFullScreenIntent: Boolean): Boolean
     fun dismissIncomingPopup(expectedCallId: String? = null, reason: String): Boolean
     fun launchFullScreenCall(callId: String, generation: Long, intentAction: String? = null): Boolean

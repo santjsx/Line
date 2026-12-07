@@ -275,6 +275,7 @@ class CallActivity : ComponentActivity() {
                                 reducedMotion = appSettings.reducedMotion,
                                 hapticEnabled = appSettings.hapticFeedback,
                                 startIncomingRevealed = appSettings.simpleMode,
+                                isLocked = isLocked,
                                 spamNotice = uiState.spamNotice,
                                 onAnswer = { callViewModel.onIntent(CallUiIntent.Answer(activeCall.id)) },
                                 onDecline = { callViewModel.onIntent(CallUiIntent.Decline(activeCall.id)) },
@@ -328,6 +329,11 @@ class CallActivity : ComponentActivity() {
                                 },
                                 onSaveNote = { noteText ->
                                     callViewModel.onIntent(CallUiIntent.SaveNote(activeCall.number, activeCall.displayName, noteText))
+                                },
+                                onScheduleReminder = { minutes, note ->
+                                    callViewModel.onIntent(
+                                        CallUiIntent.ScheduleReminder(activeCall.number, activeCall.displayName, minutes, note)
+                                    )
                                 },
                                 onBlockCaller = {
                                     callViewModel.onIntent(CallUiIntent.BlockCaller(activeCall.number))

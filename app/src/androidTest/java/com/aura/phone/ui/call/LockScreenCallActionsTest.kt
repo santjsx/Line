@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -73,12 +74,15 @@ class LockScreenCallActionsTest {
         val endLabel = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.action_end_call)
         val end = compose.onNodeWithContentDescription(endLabel)
         val before = end.getUnclippedBoundsInRoot()
+        compose.onNodeWithText("Video").assertIsDisplayed()
         compose.onNodeWithContentDescription("More call controls").performClick()
-        compose.onNodeWithText("Record").assertIsDisplayed()
-        compose.onNodeWithText("Video call").assertIsDisplayed()
+        compose.onNodeWithText("Hold").assertIsDisplayed()
+        compose.onNodeWithText("Add call").assertIsDisplayed()
         compose.onNodeWithText("Contact").assertIsDisplayed()
         compose.onNodeWithText("Block").assertIsDisplayed()
         compose.onNodeWithText("Note").assertIsDisplayed()
+        compose.onNodeWithText("Record").assertDoesNotExist()
+        compose.onNodeWithText("privileged Android system audio permissions", substring = true).assertDoesNotExist()
         assertEquals(before, end.getUnclippedBoundsInRoot())
     }
 
@@ -114,65 +118,43 @@ class LockScreenCallActionsTest {
                 onDecline = { declined++ }
             )
         }
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val answerLabel = context.getString(R.string.action_answer)
-        val declineLabel = context.getString(R.string.action_decline)
-        val handle = compose.onNodeWithContentDescription("Incoming call control. Hold to reveal answer and decline.")
+        val track = compose.onNodeWithTag("incoming_slide_to_answer_track")
+        val handle = compose.onNodeWithTag("incoming_slide_handle")
+        track.assertIsDisplayed()
+        handle.assertIsDisplayed()
+        compose.onNodeWithText("slide to answer").assertIsDisplayed()
+        compose.onNodeWithText("Remind me").assertIsDisplayed()
+        compose.onNodeWithText("Message").assertIsDisplayed()
 
-        // Quick tap must NOT reveal Answer or Decline
+        // Quick tap on slide handle must NEVER trigger answer
         handle.performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription(answerLabel).assertDoesNotExist()
-        compose.onNodeWithContentDescription(declineLabel).assertDoesNotExist()
-
-        // Press and hold reveals aligned Decline (left) & Answer (right)
-        handle.performTouchInput { down(center) }
-        compose.mainClock.advanceTimeBy(150)
-        compose.waitForIdle()
-
-        val answer = compose.onNodeWithContentDescription(answerLabel)
-        val decline = compose.onNodeWithContentDescription(declineLabel)
-        answer.assertIsDisplayed()
-        decline.assertIsDisplayed()
-        val a = answer.getUnclippedBoundsInRoot()
-        val d = decline.getUnclippedBoundsInRoot()
-        assertEquals(a.top, d.top)
-        assertEquals(a.bottom, d.bottom)
-        assertTrue(a.right - a.left >= 64.dp && d.right - d.left >= 64.dp)
-        assertTrue(d.right <= a.left)
-
-        // Lifting the finger hides Answer & Decline without answering/declining
-        handle.performTouchInput { up() }
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription(answerLabel).assertDoesNotExist()
-        compose.onNodeWithContentDescription(declineLabel).assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, answered); assertEquals(0, declined) }
 
-        // Hold + short drag & lift hides without answering/declining
-        handle.performTouchInput { down(center) }
-        compose.mainClock.advanceTimeBy(150)
-        handle.performTouchInput {
-            moveBy(Offset(with(compose.density) { 20.dp.toPx() }, 0f), delayMillis = 60)
+        // Incomplete horizontal drag (< 82% threshold) & release returns cleanly without answering
+        val trackBounds = track.getUnclippedBoundsInRoot()
+        val widthPx = with(compose.density) { (trackBounds.right - trackBounds.left).toPx() }
+        track.performTouchInput {
+            val start = Offset(centerLeft.x + with(compose.density) { 36.dp.toPx() }, center.y)
+            down(start)
+            moveBy(Offset(widthPx * 0.35f, 0f), delayMillis = 80)
             up()
         }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(0, answered); assertEquals(0, declined) }
 
-        // Hold + slide left declines; hold + slide right answers
-        handle.performTouchInput { down(center) }
-        compose.mainClock.advanceTimeBy(150)
-        handle.performTouchInput {
-            moveBy(Offset(-with(compose.density) { 96.dp.toPx() }, 0f), delayMillis = 120)
-            up()
-        }
+        // Accessible lock-screen Decline pill works cleanly
+        compose.onNodeWithTag("incoming_locked_decline").performClick()
         compose.runOnIdle { assertEquals(0, answered); assertEquals(1, declined) }
 
-        handle.performTouchInput { down(center) }
-        compose.mainClock.advanceTimeBy(150)
-        handle.performTouchInput {
-            moveBy(Offset(with(compose.density) { 96.dp.toPx() }, 0f), delayMillis = 120)
+        // Full deliberate horizontal slide across the track dispatches Answer once
+        track.performTouchInput {
+            val start = Offset(centerLeft.x + with(compose.density) { 36.dp.toPx() }, center.y)
+            down(start)
+            moveBy(Offset(widthPx * 0.85f, 0f), delayMillis = 160)
             up()
         }
+        compose.waitForIdle()
         compose.runOnIdle { assertEquals(1, answered); assertEquals(1, declined) }
     }
 }

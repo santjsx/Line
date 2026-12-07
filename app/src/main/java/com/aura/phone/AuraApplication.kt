@@ -24,6 +24,7 @@ import com.aura.phone.core.settings.CallExtrasRepository
 import com.aura.phone.core.settings.LocalSettingsRepository
 import com.aura.phone.core.settings.SettingsRepository
 import com.aura.phone.core.settings.TTSAnnouncer
+import com.aura.phone.core.telecom.AndroidForegroundContextDetector
 import com.aura.phone.core.telecom.AndroidPresentationSurfaceAdapter
 import com.aura.phone.core.telecom.AndroidTelecomController
 import com.aura.phone.core.telecom.CallActionDispatcher
@@ -165,14 +166,16 @@ class AuraApplication : Application() {
         presentationSurfaceAdapter = AndroidPresentationSurfaceAdapter(
             context = this,
             notificationManager = callNotificationManager,
-            diagnostics = callingDiagnostics
+            diagnostics = callingDiagnostics,
+            roleManagerHelper = roleManagerHelper
         )
         callPresentationCoordinator = CallPresentationCoordinator(
             callRegistry = callRegistry,
             surface = presentationSurfaceAdapter,
             settingsRepository = settingsRepository,
             presentationPreferences = getSharedPreferences("call_presentation", MODE_PRIVATE),
-            diagnostics = callingDiagnostics
+            diagnostics = callingDiagnostics,
+            foregroundContextDetector = AndroidForegroundContextDetector(this)
         )
         callActionDispatcher.presentationCoordinator = callPresentationCoordinator
         callExtrasRepository = CallExtrasRepository(this)

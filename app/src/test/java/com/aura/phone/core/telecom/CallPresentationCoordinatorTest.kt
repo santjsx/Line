@@ -219,7 +219,7 @@ class CallPresentationCoordinatorTest {
     }
 
     @Test
-    fun dialerOpenShowsFullscreenAndSuppressesPopupAcrossDialerStopTransition() = runTest {
+    fun dialerOpenShowsInAppBannerAndHandsOffToNotificationAcrossDialerStopTransition() = runTest {
         val registry = CallRegistry()
         val surface = FakeSurfaceAdapter()
         val coord = CallPresentationCoordinator(registry, surface, FakeSettingsRepo(), CallingDiagnostics(true), backgroundScope)
@@ -231,19 +231,19 @@ class CallPresentationCoordinatorTest {
         val callId = registry.registerCall(call)
         coord.onCallAdded(callId)
 
-        assertEquals(CallPresentationMode.INCOMING_FULLSCREEN, coord.state.value.mode)
-        assertEquals(1, surface.fullScreenLaunchCount)
+        assertEquals(CallPresentationMode.INCOMING_POPUP, coord.state.value.mode)
+        assertEquals(IncomingBannerTarget.APP_COMPOSE_BANNER, coord.state.value.bannerTarget)
+        assertEquals(0, surface.fullScreenLaunchCount)
         assertFalse(surface.isPopupVisible)
 
-        // MainActivity stops while CallActivity is still launching -> must NOT flash popup!
+        // MainActivity backgrounds while ringing (unknown external foreground) -> hands off to actionable notification banner
         coord.onDialerForegroundChanged(false)
-        assertFalse(surface.isPopupVisible)
-
-        surface.simulatedFullScreenVisible = true
-        coord.onCallActivityVisibilityChanged(true, callId)
         advanceUntilIdle()
 
-        assertEquals(0, surface.popupShowCount)
+        assertTrue(surface.isPopupVisible)
+        assertEquals(1, surface.popupShowCount)
+        assertFalse(surface.popupUsesFsi)
+        assertEquals(IncomingBannerTarget.SYSTEM_NOTIFICATION_BANNER, coord.state.value.bannerTarget)
         assertMutualExclusivityInvariant(coord, surface)
     }
 
@@ -273,8 +273,8 @@ class CallPresentationCoordinatorTest {
     }
 
     @Test
-    fun staleUnansweredPopupIsRemovedWhenCallAnsweredFromFullscreenNotificationOrBluetooth() = runTest {
-        // Test A: Answered from Notification / Popup -> clears popup, promotes CallActivity when ACTIVE
+    fun unlockedPopupAnswerKeepsMinimizedAndCleansStalePopupAcrossNotificationOrBluetooth() = runTest {
+        // Test A: Answered from unlocked Notification / Popup -> clears popup, stays ACTIVE_MINIMIZED to preserve user foreground
         run {
             val registry = CallRegistry()
             val surface = FakeSurfaceAdapter()
@@ -297,18 +297,17 @@ class CallPresentationCoordinatorTest {
             every { call.state } returns Call.STATE_ACTIVE
             registry.reconcileCalls(listOf(call))
             registry.updateCallState()
-            // Simulate onStateChanged transition via direct re-registration or state change:
             @Suppress("DEPRECATION")
             every { call.details.connectTimeMillis } returns 1_000L
             registry.updateCallState()
 
             assertFalse("Popup must never remain visible once call leaves RINGING", surface.isPopupVisible)
-            assertEquals(CallPresentationMode.ACTIVE_FULLSCREEN, coord.state.value.mode)
-            assertEquals(1, surface.fullScreenLaunchCount)
+            assertEquals(CallPresentationMode.ACTIVE_MINIMIZED, coord.state.value.mode)
+            assertEquals(0, surface.fullScreenLaunchCount)
             assertMutualExclusivityInvariant(coord, surface)
         }
 
-        // Test B: Answered via Bluetooth/external hardware -> removes popup automatically & shows active UI
+        // Test B: Answered via Bluetooth while unlocked popup active -> removes popup automatically & preserves foreground
         run {
             val registry = CallRegistry()
             val surface = FakeSurfaceAdapter()
@@ -318,14 +317,13 @@ class CallPresentationCoordinatorTest {
             coord.onCallAdded(callId)
             assertTrue(surface.isPopupVisible)
 
-            // Bluetooth answers externally; Telecom pushes STATE_ACTIVE without UI button press
             @Suppress("DEPRECATION")
             every { call.state } returns Call.STATE_ACTIVE
             registry.updateCallState()
 
             assertFalse("Bluetooth answer must remove unanswered popup", surface.isPopupVisible)
-            assertEquals(CallPresentationMode.ACTIVE_FULLSCREEN, coord.state.value.mode)
-            assertEquals(1, surface.fullScreenLaunchCount)
+            assertEquals(CallPresentationMode.ACTIVE_MINIMIZED, coord.state.value.mode)
+            assertEquals(0, surface.fullScreenLaunchCount)
             assertMutualExclusivityInvariant(coord, surface)
         }
     }
@@ -746,8 +744,12 @@ class CallPresentationCoordinatorTest {
     fun leavingAfterAnswerWinsOverDelayedTelecomConfirmation() = runTest {
         val registry = CallRegistry()
         val surface = FakeSurfaceAdapter()
-        val coord = CallPresentationCoordinator(registry, surface, scope = backgroundScope)
-        coord.onDialerForegroundChanged(true)
+        val coord = CallPresentationCoordinator(
+            registry,
+            surface,
+            scope = backgroundScope,
+            foregroundContextDetector = ForegroundContextDetector { ForegroundAppContext.HOME_LAUNCHER }
+        )
         val call = mockCall()
         val id = registry.registerCall(call)
         coord.onCallActivityVisibilityChanged(true, id)

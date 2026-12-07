@@ -166,11 +166,15 @@ class CallNotificationManager(private val context: Context) {
     }
 
     private fun resolveNotificationSubtitle(call: CallSnapshot, baseText: String): String {
-        return if (!call.isSavedContact && !call.networkCallerId.isNullOrBlank() && call.number.isNotBlank()) {
-            "$baseText · Caller ID (${call.number})"
-        } else {
-            baseText
+        val simTag = call.simAccount?.let { sim ->
+            sim.label.takeIf { it.isNotBlank() } ?: "SIM ${sim.slotIndex + 1}"
         }
+        val callerIdTag = if (!call.isSavedContact && !call.networkCallerId.isNullOrBlank() && call.number.isNotBlank()) {
+            "Caller ID (${call.number})"
+        } else {
+            null
+        }
+        return listOfNotNull(baseText, simTag, callerIdTag).joinToString(" · ")
     }
 
     internal data class IncomingActionRoute(

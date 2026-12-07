@@ -7,6 +7,7 @@ import com.aura.phone.core.model.CallSessionState
 import com.aura.phone.core.model.CallSnapshot
 import com.aura.phone.core.notification.CallNotificationManager
 import com.aura.phone.core.notification.OngoingCallForegroundService
+import com.aura.phone.core.permissions.RoleManagerHelper
 import com.aura.phone.ui.call.CallActivity
 import java.lang.ref.WeakReference
 
@@ -17,7 +18,8 @@ import java.lang.ref.WeakReference
 class AndroidPresentationSurfaceAdapter(
     private val context: Context,
     private val notificationManager: CallNotificationManager,
-    private val diagnostics: CallingDiagnostics? = null
+    private val diagnostics: CallingDiagnostics? = null,
+    private val roleManagerHelper: RoleManagerHelper = RoleManagerHelper(context)
 ) : PresentationSurfaceAdapter {
 
     companion object {
@@ -40,6 +42,9 @@ class AndroidPresentationSurfaceAdapter(
 
     override fun canShowIncomingNotifications(): Boolean =
         notificationManager.canShowIncomingCalls()
+
+    override fun canUseFullScreenIntent(): Boolean =
+        roleManagerHelper.canUseFullScreenIntent()
 
     override fun showIncomingPopup(
         call: CallSnapshot,

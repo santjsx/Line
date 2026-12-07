@@ -33,7 +33,8 @@ class CallPresentationCoordinator(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val fsiFallbackDelayMs: Long = 700L,
     private val launchGuardTimeoutMs: Long = 1_500L,
-    private val presentationPreferences: SharedPreferences? = null
+    private val presentationPreferences: SharedPreferences? = null,
+    private val foregroundContextDetector: ForegroundContextDetector? = null
 ) {
     private val lock = Any()
 
@@ -45,6 +46,8 @@ class CallPresentationCoordinator(
 
     private val automaticRequests = mutableMapOf<String, AutomaticPresentation>()
     private val minimizedIds = mutableSetOf<String>()
+    private val ringingBannerDismissedIds = mutableSetOf<String>()
+    private val keepMinimizedOnAnswerIds = mutableSetOf<String>()
     private val recoveryKeys = mutableMapOf<String, String?>()
     private var fsiFallbackJob: Job? = null
     private var launchGuardJob: Job? = null
@@ -138,7 +141,11 @@ class CallPresentationCoordinator(
             val session = callRegistry.sessionState.value
             val resolvedCallId = callId ?: prev.fullScreenCallId ?: session.foregroundCall?.id
             if (visible) {
-                session.calls.filter { !it.state.isTerminated }.forEach { setMinimizedLocked(it.id, false) }
+                session.calls.filter { !it.state.isTerminated }.forEach {
+                    setMinimizedLocked(it.id, false)
+                    keepMinimizedOnAnswerIds.remove(it.id)
+                    ringingBannerDismissedIds.remove(it.id)
+                }
                 cancelAsyncJobsLocked()
                 dismissPopupLocked("fullscreen_became_visible", null)
                 _state.value = _state.value.copy(
@@ -146,6 +153,7 @@ class CallPresentationCoordinator(
                     fullScreenCallId = resolvedCallId,
                     isCallActivityLaunching = false,
                     launchingCallId = null,
+                    bannerTarget = IncomingBannerTarget.NONE,
                     minimizedCallId = null
                 )
                 diagnostics?.record("PRES_FS_VIS", resolvedCallId, "visible=true gen=${_state.value.generation}")
@@ -181,12 +189,30 @@ class CallPresentationCoordinator(
             val session = callRegistry.sessionState.value
             val target = session.foregroundCall?.takeIf { !it.state.isTerminated && (callId == null || callId == it.id) }
                 ?: return
+            keepMinimizedOnAnswerIds.remove(target.id)
+            ringingBannerDismissedIds.remove(target.id)
             setMinimizedLocked(target.id, false)
             dismissPopupLocked("bring_to_foreground", null)
             if (!_state.value.isFullScreenVisible) {
                 launchFullScreenLocked(target.id, reason = "bring_to_foreground")
             }
             reconcileLocked(session, reason = "bring_to_foreground")
+        }
+    }
+
+    fun dismissIncomingPopupByUser(callId: String): Boolean {
+        synchronized(lock) {
+            val session = callRegistry.sessionState.value
+            val target = session.calls.firstOrNull { it.id == callId && it.state.isRinging }
+                ?: return false
+            ringingBannerDismissedIds.add(target.id)
+            _state.value = _state.value.copy(
+                bannerTarget = IncomingBannerTarget.NONE,
+                lastTransitionReason = "user_dismiss_banner"
+            )
+            diagnostics?.record("PRES_BANNER_DISMISS", callId, "Swiped/dismissed in-app banner without rejecting")
+            reconcileLocked(session, reason = "user_dismiss_banner")
+            return true
         }
     }
 
@@ -212,7 +238,10 @@ class CallPresentationCoordinator(
                 reconcileLocked(callRegistry.sessionState.value, reason = "expand_revalidation_ended")
                 return false
             }
+            keepMinimizedOnAnswerIds.remove(target.id)
+            ringingBannerDismissedIds.remove(target.id)
             setMinimizedLocked(target.id, false)
+            _state.value = _state.value.copy(bannerTarget = IncomingBannerTarget.NONE)
             val launched = launchFullScreenLocked(callId, reason = "user_expand_popup")
             reconcileLocked(callRegistry.sessionState.value, reason = "user_expand_popup")
             return launched
@@ -228,6 +257,8 @@ class CallPresentationCoordinator(
                 reconcileLocked(session, reason = "minimized_call_missing")
                 return false
             }
+            keepMinimizedOnAnswerIds.remove(target.id)
+            ringingBannerDismissedIds.remove(target.id)
             setMinimizedLocked(target.id, false)
             dismissPopupLocked("expand_minimized", null)
             val launched = if (!_state.value.isFullScreenVisible) {
@@ -305,12 +336,26 @@ class CallPresentationCoordinator(
                 dismissPopupLocked("answer_stale_$callId", callId)
                 return
             }
-            _state.value = _state.value.copy(pendingAnswerCallIds = _state.value.pendingAnswerCallIds + callId)
-            diagnostics?.record("PRES_ANS_REQ", callId, "source=$source")
-            if (target.state.isRinging && source.startsWith("NOTIF")) {
-                // Keep popup dismissed immediately only when Telecom leaves RINGING, OR clear notification actions?
-                // Do not pre-mark ACTIVE; once Telecom transitions out of RINGING, reconcileLocked clears popup & promotes FullScreen.
-                // Canceling fallback FSI prevents a competing delayed FSI popup during answer.
+            val cur = _state.value
+            val isPopupSource = cur.mode == CallPresentationMode.INCOMING_POPUP ||
+                source.startsWith("NOTIF") ||
+                source.startsWith("BANNER") ||
+                source.startsWith("POPUP")
+            val shouldKeepMinimized = target.state.isRinging &&
+                !cur.isDeviceLocked &&
+                cur.isScreenInteractive &&
+                !cur.isFullScreenVisible &&
+                !(cur.isCallActivityLaunching && cur.launchingCallId == callId) &&
+                isPopupSource
+            if (shouldKeepMinimized) {
+                keepMinimizedOnAnswerIds.add(callId)
+                minimizedIds.add(callId)
+            } else {
+                keepMinimizedOnAnswerIds.remove(callId)
+            }
+            _state.value = cur.copy(pendingAnswerCallIds = cur.pendingAnswerCallIds + callId)
+            diagnostics?.record("PRES_ANS_REQ", callId, "source=$source keepMinimized=$shouldKeepMinimized")
+            if (target.state.isRinging && (source.startsWith("NOTIF") || source.startsWith("BANNER") || source.startsWith("POPUP"))) {
                 cancelAsyncJobsLocked()
             }
         }
@@ -417,6 +462,8 @@ class CallPresentationCoordinator(
         val liveCalls = session.calls.filter { !it.state.isTerminated }
         val liveIds = liveCalls.mapTo(HashSet()) { it.id }
         automaticRequests.keys.retainAll(liveIds)
+        ringingBannerDismissedIds.retainAll(liveIds)
+        keepMinimizedOnAnswerIds.retainAll(liveIds)
         for (endedId in (recoveryKeys.keys + minimizedIds) - liveIds) {
             setMinimizedLocked(endedId, false)
             recoveryKeys.remove(endedId)
@@ -442,9 +489,11 @@ class CallPresentationCoordinator(
         }
         val foregroundId = session.foregroundCall?.id
         for (call in liveCalls) {
-            if (!call.state.isRinging && call.id in cur.pendingAnswerCallIds) setMinimizedLocked(call.id, false)
+            if (!call.state.isRinging && call.id in cur.pendingAnswerCallIds && call.id !in keepMinimizedOnAnswerIds) {
+                setMinimizedLocked(call.id, false)
+            }
         }
-        val cleanedMinimizedId = foregroundId?.takeIf { it in minimizedIds }
+        val cleanedMinimizedId = foregroundId?.takeIf { it in minimizedIds || it in keepMinimizedOnAnswerIds }
         val cleanedFullScreenId = if (cur.isFullScreenVisible) {
             session.foregroundCall?.id ?: cur.fullScreenCallId
         } else null
@@ -492,6 +541,8 @@ class CallPresentationCoordinator(
                 pendingTargetMode = null,
                 isCallActivityLaunching = false,
                 launchingCallId = null,
+                presentationDecision = null,
+                bannerTarget = IncomingBannerTarget.NONE,
                 lastTransitionReason = reason
             )
             checkInvariantLocked()
@@ -516,84 +567,169 @@ class CallPresentationCoordinator(
             val isLaunchingThis = stateSnapshot.isCallActivityLaunching &&
                 stateSnapshot.launchingCallId == primaryCall.id &&
                 stateSnapshot.minimizedCallId != primaryCall.id
+            val detectedContext = when {
+                locked || stateSnapshot.isFullScreenVisible -> stateSnapshot.foregroundContext
+                stateSnapshot.isDialerInForeground -> ForegroundAppContext.DIALER_APP
+                else -> foregroundContextDetector?.detectForegroundContext() ?: ForegroundAppContext.UNKNOWN
+            }
+            val plan = classifyIncomingPresentation(
+                isDeviceLocked = stateSnapshot.isDeviceLocked,
+                isScreenInteractive = stateSnapshot.isScreenInteractive,
+                isDialerInForeground = stateSnapshot.isDialerInForeground,
+                canUseFullScreenIntent = surface.canUseFullScreenIntent(),
+                hasActiveFullScreenCall = hasOtherNonRinging &&
+                    (stateSnapshot.isFullScreenVisible || stateSnapshot.isDialerInForeground),
+                detectedForegroundContext = detectedContext
+            )
+            val dismissedInAppBanner = primaryCall.id in ringingBannerDismissedIds
+            val holdingLockedFsi = locked &&
+                stateSnapshot.attachedPopupCallId == primaryCall.id &&
+                stateSnapshot.popupSignature?.contains("|fsi") == true
+
+            val resolvedPlan = when {
+                stateSnapshot.isFullScreenVisible || isLaunchingThis -> IncomingPresentationPlan(
+                    decision = if (locked) IncomingPresentationDecision.LOCKED_FULLSCREEN else IncomingPresentationDecision.UNLOCKED_HOME_FULLSCREEN,
+                    foregroundContext = plan.foregroundContext,
+                    bannerTarget = IncomingBannerTarget.NONE,
+                    useFullScreenIntent = false,
+                    reason = "fullscreen_already_active_or_launching"
+                )
+                hasOtherNonRinging && (stateSnapshot.isDialerInForeground || stateSnapshot.isFullScreenVisible) -> plan
+                holdingLockedFsi -> IncomingPresentationPlan(
+                    decision = IncomingPresentationDecision.LOCKED_FULLSCREEN,
+                    foregroundContext = plan.foregroundContext,
+                    bannerTarget = IncomingBannerTarget.NONE,
+                    useFullScreenIntent = true,
+                    reason = "holding_locked_fsi"
+                )
+                !locked && stateSnapshot.isDialerInForeground && !dismissedInAppBanner && !minimized -> plan
+                minimized || dismissedInAppBanner -> IncomingPresentationPlan(
+                    decision = if (dismissedInAppBanner) IncomingPresentationDecision.FOREGROUND_BANNER else IncomingPresentationDecision.SAFE_NOTIFICATION_FALLBACK,
+                    foregroundContext = plan.foregroundContext,
+                    bannerTarget = IncomingBannerTarget.SYSTEM_NOTIFICATION_BANNER,
+                    useFullScreenIntent = false,
+                    reason = if (dismissedInAppBanner) "in_app_banner_dismissed_to_notif" else "minimized_to_notif"
+                )
+                alreadyRequested && plan.bannerTarget == IncomingBannerTarget.NONE -> IncomingPresentationPlan(
+                    decision = IncomingPresentationDecision.SAFE_NOTIFICATION_FALLBACK,
+                    foregroundContext = plan.foregroundContext,
+                    bannerTarget = IncomingBannerTarget.SYSTEM_NOTIFICATION_BANNER,
+                    useFullScreenIntent = false,
+                    reason = "already_requested_fullscreen_fallback"
+                )
+                else -> plan
+            }
+
             val desiredMode = when {
                 stateSnapshot.isFullScreenVisible || isLaunchingThis -> {
-                    // Never open popup over already visible or in-flight full-screen UI (e.g. Call Waiting, Dialer stop race, or unlock)
                     if (hasOtherNonRinging) CallPresentationMode.ACTIVE_FULLSCREEN else CallPresentationMode.INCOMING_FULLSCREEN
                 }
-                minimized -> CallPresentationMode.INCOMING_POPUP
-                locked && stateSnapshot.attachedPopupCallId == primaryCall.id &&
-                    stateSnapshot.popupSignature?.contains("|fsi") == true -> CallPresentationMode.INCOMING_FULLSCREEN
-                alreadyRequested -> CallPresentationMode.INCOMING_POPUP
-                locked -> {
-                    CallPresentationMode.INCOMING_FULLSCREEN
+                hasOtherNonRinging && stateSnapshot.isDialerInForeground -> CallPresentationMode.ACTIVE_FULLSCREEN
+                resolvedPlan.bannerTarget == IncomingBannerTarget.APP_COMPOSE_BANNER -> CallPresentationMode.INCOMING_POPUP
+                resolvedPlan.bannerTarget == IncomingBannerTarget.SYSTEM_NOTIFICATION_BANNER -> {
+                    if (canNotify) CallPresentationMode.INCOMING_POPUP
+                    else if (hasOtherNonRinging) CallPresentationMode.ACTIVE_FULLSCREEN
+                    else CallPresentationMode.INCOMING_FULLSCREEN
                 }
-                stateSnapshot.isDialerInForeground -> {
-                    if (hasOtherNonRinging) CallPresentationMode.ACTIVE_FULLSCREEN else CallPresentationMode.INCOMING_FULLSCREEN
-                }
-                canNotify -> {
-                    CallPresentationMode.INCOMING_POPUP
-                }
-                else -> {
-                    if (hasOtherNonRinging) CallPresentationMode.ACTIVE_FULLSCREEN else CallPresentationMode.INCOMING_FULLSCREEN
-                }
+                else -> CallPresentationMode.INCOMING_FULLSCREEN
             }
 
             if (desiredMode == CallPresentationMode.INCOMING_POPUP) {
-                // Invariant guard: if CallActivity launch is in flight and hasn't timed out yet while full-screen was requested,
-                // keep popup suppressed unless explicitly minimized or outside dialer
                 if (stateSnapshot.isFullScreenVisible) {
                     dismissPopupLocked("invariant_fs_visible", null)
                     return
                 }
-                val signature = "${primaryCall.id}|${primaryCall.displayName}|${primaryCall.number}|${primaryCall.networkCallerId}|${primaryCall.isSavedContact}"
-                val needsPost = !_state.value.isPopupAttached ||
-                    _state.value.attachedPopupCallId != primaryCall.id ||
-                    (_state.value.popupSignature != signature && primaryCall.id !in _state.value.pendingAnswerCallIds)
-
-                if (needsPost) {
-                    val gen = if (_state.value.ownerCallId == primaryCall.id && _state.value.mode == CallPresentationMode.INCOMING_POPUP) {
+                if (resolvedPlan.bannerTarget == IncomingBannerTarget.APP_COMPOSE_BANNER) {
+                    if (_state.value.isPopupAttached) {
+                        dismissPopupLocked("in_app_banner_owns_$reason", null)
+                    }
+                    val gen = if (_state.value.ownerCallId == primaryCall.id &&
+                        _state.value.mode == CallPresentationMode.INCOMING_POPUP &&
+                        _state.value.bannerTarget == IncomingBannerTarget.APP_COMPOSE_BANNER
+                    ) {
                         _state.value.generation
                     } else {
                         nextGenerationLocked()
                     }
-                    val posted = surface.showIncomingPopup(primaryCall, gen, useFullScreenIntent = false)
-                    if (posted) {
-                        _state.value = _state.value.copy(
-                            mode = CallPresentationMode.INCOMING_POPUP,
-                            ownerCallId = primaryCall.id,
-                            generation = gen,
-                            pendingTargetMode = null,
-                            isPopupAttached = true,
-                            attachedPopupCallId = primaryCall.id,
-                            popupSignature = signature,
-                            lastTransitionReason = reason,
-                            lastError = null
-                        )
-                    } else {
-                        // Notification popup failed -> safe single fallback to full-screen via coordinator
-                        _state.value = _state.value.copy(lastError = "Popup notification failed; using full-screen")
-                        if (!minimized && !alreadyRequested) {
-                            automaticRequests[primaryCall.id] = request
-                            transitionToFullScreenLocked(primaryCall, CallPresentationMode.INCOMING_FULLSCREEN, reason = "popup_post_failed", allowFsiFallback = false)
-                        }
-                    }
-                } else {
                     _state.value = _state.value.copy(
                         mode = CallPresentationMode.INCOMING_POPUP,
                         ownerCallId = primaryCall.id,
+                        generation = gen,
                         pendingTargetMode = null,
-                        lastTransitionReason = reason
+                        isPopupAttached = false,
+                        attachedPopupCallId = null,
+                        popupSignature = null,
+                        presentationDecision = resolvedPlan.decision,
+                        bannerTarget = IncomingBannerTarget.APP_COMPOSE_BANNER,
+                        foregroundContext = resolvedPlan.foregroundContext,
+                        lastTransitionReason = resolvedPlan.reason,
+                        lastError = null
                     )
+                } else {
+                    val signature = "${primaryCall.id}|${primaryCall.displayName}|${primaryCall.number}|${primaryCall.networkCallerId}|${primaryCall.isSavedContact}"
+                    val needsPost = !_state.value.isPopupAttached ||
+                        _state.value.attachedPopupCallId != primaryCall.id ||
+                        (_state.value.popupSignature != signature && primaryCall.id !in _state.value.pendingAnswerCallIds)
+
+                    if (needsPost) {
+                        val gen = if (_state.value.ownerCallId == primaryCall.id && _state.value.mode == CallPresentationMode.INCOMING_POPUP) {
+                            _state.value.generation
+                        } else {
+                            nextGenerationLocked()
+                        }
+                        val posted = surface.showIncomingPopup(primaryCall, gen, useFullScreenIntent = false)
+                        if (posted) {
+                            _state.value = _state.value.copy(
+                                mode = CallPresentationMode.INCOMING_POPUP,
+                                ownerCallId = primaryCall.id,
+                                generation = gen,
+                                pendingTargetMode = null,
+                                isPopupAttached = true,
+                                attachedPopupCallId = primaryCall.id,
+                                popupSignature = signature,
+                                presentationDecision = resolvedPlan.decision,
+                                bannerTarget = IncomingBannerTarget.SYSTEM_NOTIFICATION_BANNER,
+                                foregroundContext = resolvedPlan.foregroundContext,
+                                lastTransitionReason = resolvedPlan.reason,
+                                lastError = null
+                            )
+                        } else {
+                            _state.value = _state.value.copy(lastError = "Popup notification failed; using full-screen")
+                            if (!minimized && !alreadyRequested) {
+                                automaticRequests[primaryCall.id] = request
+                                transitionToFullScreenLocked(
+                                    call = primaryCall,
+                                    targetMode = CallPresentationMode.INCOMING_FULLSCREEN,
+                                    reason = "popup_post_failed",
+                                    allowFsiFallback = false,
+                                    decision = IncomingPresentationDecision.UNLOCKED_HOME_FULLSCREEN,
+                                    foregroundContext = resolvedPlan.foregroundContext
+                                )
+                            }
+                        }
+                    } else {
+                        _state.value = _state.value.copy(
+                            mode = CallPresentationMode.INCOMING_POPUP,
+                            ownerCallId = primaryCall.id,
+                            pendingTargetMode = null,
+                            presentationDecision = resolvedPlan.decision,
+                            bannerTarget = IncomingBannerTarget.SYSTEM_NOTIFICATION_BANNER,
+                            foregroundContext = resolvedPlan.foregroundContext,
+                            lastTransitionReason = resolvedPlan.reason
+                        )
+                    }
                 }
             } else {
                 automaticRequests[primaryCall.id] = request
-                // INCOMING_FULLSCREEN or ACTIVE_FULLSCREEN (call waiting)
+                val allowFsiFallback = primaryCall.state.isRinging &&
+                    (resolvedPlan.useFullScreenIntent || holdingLockedFsi)
                 transitionToFullScreenLocked(
                     call = primaryCall,
                     targetMode = desiredMode,
-                    reason = reason,
-                    allowFsiFallback = primaryCall.state.isRinging && (stateSnapshot.isDeviceLocked || !stateSnapshot.isScreenInteractive)
+                    reason = resolvedPlan.reason,
+                    allowFsiFallback = allowFsiFallback,
+                    decision = resolvedPlan.decision,
+                    foregroundContext = resolvedPlan.foregroundContext
                 )
             }
         } else {
@@ -603,8 +739,18 @@ class CallPresentationCoordinator(
                 dismissPopupLocked("call_left_ringing_$reason", null)
             }
             val awaitingLaunch = stateSnapshot.isCallActivityLaunching && stateSnapshot.launchingCallId == primaryCall.id
+            if (stateSnapshot.mode == CallPresentationMode.INCOMING_POPUP &&
+                stateSnapshot.ownerCallId == primaryCall.id &&
+                !locked &&
+                !stateSnapshot.isFullScreenVisible &&
+                !awaitingLaunch
+            ) {
+                keepMinimizedOnAnswerIds.add(primaryCall.id)
+                setMinimizedLocked(primaryCall.id, true)
+            }
+            val isMinimizedCall = (primaryCall.id in minimizedIds) || (primaryCall.id in keepMinimizedOnAnswerIds)
             val targetMode = when {
-                !stateSnapshot.isFullScreenVisible && (minimized || alreadyRequested && !awaitingLaunch) ->
+                !stateSnapshot.isFullScreenVisible && (isMinimizedCall || (alreadyRequested && !awaitingLaunch)) ->
                     CallPresentationMode.ACTIVE_MINIMIZED
                 primaryCall.state.isDialingOrConnecting && !primaryCall.isIncoming -> CallPresentationMode.OUTGOING_FULLSCREEN
                 else -> CallPresentationMode.ACTIVE_FULLSCREEN
@@ -616,6 +762,8 @@ class CallPresentationCoordinator(
                     pendingTargetMode = null,
                     isCallActivityLaunching = false,
                     launchingCallId = null,
+                    presentationDecision = null,
+                    bannerTarget = IncomingBannerTarget.NONE,
                     lastTransitionReason = reason
                 )
             } else {
@@ -624,7 +772,9 @@ class CallPresentationCoordinator(
                     call = primaryCall,
                     targetMode = targetMode,
                     reason = reason,
-                    allowFsiFallback = false
+                    allowFsiFallback = false,
+                    decision = null,
+                    foregroundContext = stateSnapshot.foregroundContext
                 )
             }
         }
@@ -635,7 +785,9 @@ class CallPresentationCoordinator(
         call: CallSnapshot,
         targetMode: CallPresentationMode,
         reason: String,
-        allowFsiFallback: Boolean
+        allowFsiFallback: Boolean,
+        decision: IncomingPresentationDecision? = null,
+        foregroundContext: ForegroundAppContext = _state.value.foregroundContext
     ) {
         val cur = _state.value
         val alreadyHoldingFsiForThisCall = cur.isPopupAttached &&
@@ -678,6 +830,9 @@ class CallPresentationCoordinator(
                 pendingTargetMode = null,
                 isCallActivityLaunching = false,
                 launchingCallId = null,
+                presentationDecision = decision,
+                bannerTarget = IncomingBannerTarget.NONE,
+                foregroundContext = foregroundContext,
                 lastTransitionReason = reason
             )
             return
@@ -689,6 +844,9 @@ class CallPresentationCoordinator(
                 ownerCallId = call.id,
                 minimizedCallId = null,
                 pendingTargetMode = targetMode,
+                presentationDecision = decision,
+                bannerTarget = IncomingBannerTarget.NONE,
+                foregroundContext = foregroundContext,
                 lastTransitionReason = reason
             )
             return
@@ -707,6 +865,9 @@ class CallPresentationCoordinator(
             ownerCallId = call.id,
             minimizedCallId = null,
             pendingTargetMode = if (launched) targetMode else null,
+            presentationDecision = decision,
+            bannerTarget = IncomingBannerTarget.NONE,
+            foregroundContext = foregroundContext,
             lastTransitionReason = reason
         )
 
@@ -792,7 +953,9 @@ class CallPresentationCoordinator(
                     !cur.isFullScreenVisible &&
                     liveCall != null &&
                     liveCall.state.isRinging &&
-                    (cur.isDeviceLocked || !cur.isScreenInteractive) &&
+                    (cur.isDeviceLocked ||
+                        !cur.isScreenInteractive ||
+                        cur.presentationDecision == IncomingPresentationDecision.UNLOCKED_HOME_FULLSCREEN) &&
                     surface.canShowIncomingNotifications()
                 ) {
                     diagnostics?.record("PRES_FSI_FALLBACK", callId, "gen=$expectedGen triggered")

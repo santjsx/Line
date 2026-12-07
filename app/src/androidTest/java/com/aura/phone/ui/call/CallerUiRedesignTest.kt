@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -124,18 +125,20 @@ class CallerUiRedesignTest {
             }
         }
 
-        // 1. Outgoing / Dialing
+        // 1. Outgoing / Dialing (exact 2x3 circular control grid)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Calling…").assertIsDisplayed()
         composeRule.onNodeWithText("Lucia Caminos").assertIsDisplayed()
         composeRule.onNodeWithText("SIM 1").assertIsDisplayed()
         composeRule.onNodeWithTag("call_control_speaker").assertIsDisplayed()
+        composeRule.onNodeWithTag("call_control_video").assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithTag("call_control_mute").assertIsDisplayed()
-        composeRule.onNodeWithTag("call_control_hold").assertIsDisplayed()
-        composeRule.onNodeWithTag("call_control_add").assertIsDisplayed()
+        composeRule.onNodeWithTag("call_control_more").assertIsDisplayed()
+        composeRule.onNodeWithTag("call_control_end").assertIsDisplayed()
+        composeRule.onNodeWithTag("call_control_keypad").assertIsDisplayed()
         saveScreenshot("caller_01_dialing")
 
-        // 2. Active ongoing call
+        // 2. Active ongoing call (status replaced with elapsed timer, exact 2x3 circular geometry)
         composeRule.runOnUiThread {
             callState = callState.copy(
                 state = CallState.ACTIVE,
@@ -143,23 +146,40 @@ class CallerUiRedesignTest {
             )
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("On call").assertIsDisplayed()
+        composeRule.onNodeWithText("01:", substring = true).assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithText("On call").fetchSemanticsNodes().size)
+        val speakerBounds = composeRule.onNodeWithTag("call_control_speaker").getUnclippedBoundsInRoot()
+        val videoBounds = composeRule.onNodeWithTag("call_control_video").getUnclippedBoundsInRoot()
+        val muteBounds = composeRule.onNodeWithTag("call_control_mute").getUnclippedBoundsInRoot()
+        val moreBounds = composeRule.onNodeWithTag("call_control_more").getUnclippedBoundsInRoot()
+        val endBounds = composeRule.onNodeWithTag("call_control_end").getUnclippedBoundsInRoot()
+        val keypadBounds = composeRule.onNodeWithTag("call_control_keypad").getUnclippedBoundsInRoot()
+        assertEquals(speakerBounds.top.value, videoBounds.top.value, 1f)
+        assertEquals(videoBounds.top.value, muteBounds.top.value, 1f)
+        assertEquals(moreBounds.top.value, endBounds.top.value, 1f)
+        assertEquals(endBounds.top.value, keypadBounds.top.value, 1f)
+        assertTrue(moreBounds.right <= endBounds.left && endBounds.right <= keypadBounds.left)
+        assertTrue(speakerBounds.bottom < moreBounds.top)
+        val activeHeaderBounds = composeRule.onNodeWithTag("caller_identity_card").getUnclippedBoundsInRoot()
         saveScreenshot("caller_02_active")
 
-        // 3. Expanded Horizon controls ("More")
+        // 3. Expanded controls ("More") preserves Hold, Add call, Contact, Note, Block without unsupported features
         composeRule.onNodeWithContentDescription("More call controls").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithText("Hold").assertIsDisplayed()
+        composeRule.onNodeWithText("Add call").assertIsDisplayed()
         composeRule.onNodeWithText("Contact").assertIsDisplayed()
         composeRule.onNodeWithText("Note").assertIsDisplayed()
-        composeRule.onNodeWithText("Video call").assertIsDisplayed()
-        composeRule.onNodeWithText("Record").assertIsDisplayed()
         composeRule.onNodeWithText("Block").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithText("Record").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("Live Translation", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("Hold Assist", substring = true).fetchSemanticsNodes().size)
         saveScreenshot("caller_03_expanded")
 
         composeRule.onNodeWithText("Contact").performClick()
         assertEquals(1, contactClicks)
 
-        // 4. Open Horizon DTMF Keypad
+        // 4. Open DTMF Keypad while End stays anchored
         composeRule.onNodeWithContentDescription("Collapse call controls").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Keypad").performClick()
@@ -172,14 +192,17 @@ class CallerUiRedesignTest {
 
         composeRule.onNodeWithContentDescription("Keypad").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("End call").performClick()
+        composeRule.onNodeWithText("End").performClick()
         assertEquals(1, endClicks)
 
-        // 5. Post-call minimal conversation summary
+        // 5. Post-call minimal 3x2 circular summary
         composeRule.runOnUiThread {
             callState = callState.copy(state = CallState.DISCONNECTED)
         }
         composeRule.waitForIdle()
+        val postCallHeaderBounds = composeRule.onNodeWithTag("caller_identity_card").getUnclippedBoundsInRoot()
+        assertEquals(activeHeaderBounds.top.value, postCallHeaderBounds.top.value, 0.5f)
+        assertEquals(activeHeaderBounds.bottom.value, postCallHeaderBounds.bottom.value, 0.5f)
         composeRule.onNodeWithText("Call ended").assertIsDisplayed()
         composeRule.onNodeWithText("01:42").assertIsDisplayed()
         composeRule.onNodeWithText("Call back").assertIsDisplayed()
@@ -188,6 +211,19 @@ class CallerUiRedesignTest {
         composeRule.onNodeWithText("Note").assertIsDisplayed()
         composeRule.onNodeWithText("Remind me").assertIsDisplayed()
         composeRule.onNodeWithText("Close").assertIsDisplayed()
+        val pcMsg = composeRule.onNodeWithTag("post_call_message").getUnclippedBoundsInRoot()
+        val pcCallBack = composeRule.onNodeWithTag("post_call_call_back").getUnclippedBoundsInRoot()
+        val pcContact = composeRule.onNodeWithTag("post_call_contact").getUnclippedBoundsInRoot()
+        val pcNote = composeRule.onNodeWithTag("post_call_note").getUnclippedBoundsInRoot()
+        val pcClose = composeRule.onNodeWithTag("post_call_close").getUnclippedBoundsInRoot()
+        val pcRemind = composeRule.onNodeWithTag("post_call_remind").getUnclippedBoundsInRoot()
+        assertEquals(pcMsg.top.value, pcCallBack.top.value, 1f)
+        assertEquals(pcCallBack.top.value, pcContact.top.value, 1f)
+        assertEquals(pcNote.top.value, pcClose.top.value, 1f)
+        assertEquals(pcClose.top.value, pcRemind.top.value, 1f)
+        assertTrue(pcMsg.right <= pcCallBack.left && pcCallBack.right <= pcContact.left)
+        assertTrue(pcNote.right <= pcClose.left && pcClose.right <= pcRemind.left)
+        assertTrue(pcMsg.bottom < pcNote.top)
         saveScreenshot("caller_05_post_call")
 
         composeRule.onNodeWithText("Call back").performClick()
@@ -295,13 +331,13 @@ class CallerUiRedesignTest {
         composeRule.onNodeWithText("Speaker").performClick()
         assertEquals("sp-1", selectedEndpointId)
 
-        // 3. Call waiting / incoming screen with Quick reply
+        // 3. Call waiting / incoming screen with Message
         composeRule.runOnUiThread { isIncomingWaiting = true }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Incoming call").assertIsDisplayed()
         composeRule.onNodeWithText("Send to Voicemail").assertIsDisplayed()
         saveScreenshot("caller_08_incoming_waiting")
-        composeRule.onNodeWithText("Quick reply").performClick()
+        composeRule.onNodeWithText("Message").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Write a custom message").assertIsDisplayed()
         composeRule.onNodeWithText("Send").assertIsDisplayed()
@@ -357,12 +393,17 @@ class CallerUiRedesignTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("On call").assertIsDisplayed()
         composeRule.onNodeWithTag("call_control_speaker").assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithTag("call_control_video").assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithTag("call_control_mute").assertIsDisplayed().assertIsEnabled()
-        composeRule.onNodeWithTag("call_control_hold").assertIsDisplayed().assertIsNotEnabled()
-        composeRule.onNodeWithTag("call_control_add").assertIsDisplayed()
-        composeRule.onNodeWithText("End call").assertIsDisplayed()
+        composeRule.onNodeWithTag("call_control_more").assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithTag("call_control_end").assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithTag("call_control_keypad").assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithText("End").assertIsDisplayed()
         saveScreenshot("caller_06_compact_poster")
+        composeRule.onNodeWithTag("call_control_more").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("call_control_hold").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithTag("call_control_add").assertIsDisplayed().assertIsEnabled()
     }
 }

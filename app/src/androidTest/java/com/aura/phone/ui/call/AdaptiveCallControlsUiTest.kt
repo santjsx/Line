@@ -128,9 +128,10 @@ class AdaptiveCallControlsUiTest {
             }
         }
 
-        // Incoming state: pills & ring adapt while Answer stays green / Decline stays red
+        // Incoming state: pills & buttons adapt while Answer stays green / Decline stays red
         composeRule.onNodeWithText("Send to Voicemail").assertIsDisplayed()
-        composeRule.onNodeWithText("Quick reply").assertIsDisplayed()
+        composeRule.onNodeWithText("Message").assertIsDisplayed()
+        composeRule.onNodeWithText("Remind me").assertIsDisplayed()
         saveScreenshot("verify_call_navy_incoming")
 
         // Transition to Active and select Speaker & Mute

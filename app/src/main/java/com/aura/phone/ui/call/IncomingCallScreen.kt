@@ -36,6 +36,7 @@ fun IncomingCallScreen(
         useDotMatrixAvatars = useDotMatrixAvatars,
         hasVoicemailConfigured = hasVoicemailConfigured,
         reducedMotion = reducedMotion,
+        isLocked = isLocked,
         startIncomingRevealed = startRevealed,
         onAnswer = onAnswer,
         onDecline = onDecline,

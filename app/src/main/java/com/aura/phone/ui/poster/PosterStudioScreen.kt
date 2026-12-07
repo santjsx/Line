@@ -83,8 +83,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aura.phone.R
 import com.aura.phone.core.contacts.ContactWriteOperations
-import com.aura.phone.core.designsystem.components.CallActionDock
-import com.aura.phone.core.designsystem.components.EndCallButton
 import com.aura.phone.core.designsystem.components.IncomingCallDock
 import com.aura.phone.core.designsystem.components.LineIcon
 import com.aura.phone.core.designsystem.components.PosterSurface
@@ -95,13 +93,14 @@ import com.aura.phone.core.designsystem.components.prewarmPosterImage
 import com.aura.phone.core.designsystem.theme.EditorialSerifFamily
 import com.aura.phone.core.designsystem.theme.NeutralSansFamily
 import com.aura.phone.core.designsystem.theme.ViceColors
-import com.aura.phone.core.model.AudioRoute
 import com.aura.phone.core.poster.PhotoFrame
 import com.aura.phone.core.poster.PosterRepository
 import com.aura.phone.core.poster.model.ContactPoster
 import com.aura.phone.core.poster.model.PosterBackground
 import com.aura.phone.core.poster.model.PosterCuratedPalette
 import com.aura.phone.core.poster.model.safeParseHexColor
+import com.aura.phone.ui.call.CallControlPalette
+import com.aura.phone.ui.call.CallPreviewControlGrid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -308,13 +307,11 @@ fun PosterStudioScreen(
                                 IncomingCallDock({}, {}, Modifier.padding(24.dp))
                             }
                             LivePreviewCallMode.OUTGOING, LivePreviewCallMode.ONGOING -> {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    CallActionDock(false, false, AudioRoute.EARPIECE, {}, {}, {}, {})
-                                    EndCallButton({}, Modifier.padding(top = 8.dp, bottom = 14.dp))
-                                }
+                                CallPreviewControlGrid(
+                                    palette = remember(poster.id, poster.revision, poster.background) {
+                                        CallControlPalette.fromPosterSync(poster)
+                                    }
+                                )
                             }
                         }
                         Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })

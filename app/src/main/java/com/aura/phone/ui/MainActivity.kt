@@ -94,10 +94,12 @@ import com.aura.phone.core.settings.AppSettings
 import com.aura.phone.core.settings.ContactClickAction
 import com.aura.phone.core.settings.DefaultStartTab
 import com.aura.phone.core.settings.RecentsLayoutMode
+import com.aura.phone.core.telecom.CallAction
 import com.aura.phone.core.telecom.PhoneNumberSanitizer
 import com.aura.phone.core.telecom.SpecialCodeDispatchResult
 import com.aura.phone.core.telecom.SpecialCodeDispatcher
 import com.aura.phone.ui.call.CallActivity
+import com.aura.phone.ui.call.IncomingCallBanner
 import com.aura.phone.ui.contacts.ContactDirectory
 import com.aura.phone.ui.contacts.ContactsScreen
 import com.aura.phone.ui.contacts.sortDirectoryContacts
@@ -1332,6 +1334,76 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onDismiss = { otaUpdateManager.dismissPromptTemporarily() }
                             )
+                        }
+
+                        val incomingBannerCall = if (presentationState.isInAppBannerVisible) {
+                            sessionState.calls.firstOrNull {
+                                it.id == presentationState.ownerCallId && it.state.isRinging
+                            } ?: sessionState.foregroundCall?.takeIf { it.state.isRinging }
+                        } else null
+
+                        AnimatedVisibility(
+                            visible = incomingBannerCall != null,
+                            enter = if (appSettings.reducedMotion) {
+                                fadeIn(tween(1))
+                            } else {
+                                slideInVertically(
+                                    initialOffsetY = { -it },
+                                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+                                ) + fadeIn(tween(150))
+                            },
+                            exit = if (appSettings.reducedMotion) {
+                                fadeOut(tween(1))
+                            } else {
+                                slideOutVertically(
+                                    targetOffsetY = { -it },
+                                    animationSpec = tween(140)
+                                ) + fadeOut(tween(120))
+                            },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .modalTouchBoundary()
+                        ) {
+                            incomingBannerCall?.let { bannerCall ->
+                                val bannerPhotoUri = remember(
+                                    bannerCall.id,
+                                    bannerCall.number,
+                                    directory.phoneIndex
+                                ) {
+                                    if (bannerCall.number.isBlank()) {
+                                        null
+                                    } else {
+                                        val digits = bannerCall.number.filter(Char::isDigit)
+                                        val matched = directory.phoneIndex[bannerCall.number.trim()]
+                                            ?: if (digits.length >= 10) {
+                                                directory.phoneIndex[digits.takeLast(10)]
+                                            } else {
+                                                directory.phoneIndex[digits]
+                                            }
+                                        matched?.photoUri
+                                    }
+                                }
+                                IncomingCallBanner(
+                                    call = bannerCall,
+                                    photoUri = bannerPhotoUri,
+                                    useContactPhoto = appSettings.useContactPhotoInCall,
+                                    useDotMatrixAvatar = appSettings.dotMatrixAvatars,
+                                    reducedMotion = appSettings.reducedMotion,
+                                    isAnswerPending = bannerCall.id in presentationState.pendingAnswerCallIds,
+                                    onAnswer = {
+                                        callActionDispatcher.dispatch(CallAction.AnswerCall(bannerCall.id))
+                                    },
+                                    onDecline = {
+                                        callActionDispatcher.dispatch(CallAction.RejectCall(bannerCall.id))
+                                    },
+                                    onExpand = {
+                                        callPresentationCoordinator.requestExpandIncomingPopup(bannerCall.id)
+                                    },
+                                    onDismiss = {
+                                        callPresentationCoordinator.dismissIncomingPopupByUser(bannerCall.id)
+                                    }
+                                )
+                            }
                         }
                     }
                 }

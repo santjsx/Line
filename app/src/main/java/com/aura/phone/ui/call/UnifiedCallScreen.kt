@@ -26,7 +26,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -72,10 +74,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -194,6 +203,7 @@ fun UnifiedCallScreen(
     reducedMotion: Boolean = false,
     hapticEnabled: Boolean = true,
     startIncomingRevealed: Boolean = false,
+    isLocked: Boolean = false,
     spamNotice: CallSpamDisplayInfo? = null,
     onAnswer: () -> Unit,
     onDecline: () -> Unit,
@@ -440,8 +450,11 @@ fun UnifiedCallScreen(
                             }
                             IncomingCallStage(
                                 callId = call.id,
+                                callState = call.state,
+                                isLocked = isLocked,
                                 forceRevealed = startIncomingRevealed,
                                 hasVoicemailConfigured = hasVoicemailConfigured,
+                                canSendQuickReply = call.number.isNotBlank() && !resolveCallerIdentity(call).isUnknownNumber,
                                 isLightSurface = isLightSurface,
                                 palette = callPalette,
                                 reducedMotion = reducedMotion || !customConfig.incomingRingAnimation,
@@ -458,7 +471,8 @@ fun UnifiedCallScreen(
                                     onDecline()
                                 },
                                 onSendToVoicemail = onSendToVoicemail,
-                                onOpenQuickReply = { showQuickReplySheet = true }
+                                onOpenQuickReply = { showQuickReplySheet = true },
+                                onOpenRemindMe = { showReminderDialog = true }
                             )
                         }
                     }
@@ -468,6 +482,7 @@ fun UnifiedCallScreen(
                             isContactSaved = isContactSaved,
                             contactResolutionState = contactResolutionState,
                             isLightSurface = isLightSurface,
+                            hasPosterBackdrop = hasActivePoster,
                             palette = callPalette,
                             onCallBack = {
                                 onPostCallInteraction()
@@ -508,6 +523,7 @@ fun UnifiedCallScreen(
                             pendingOperations = pendingOperations,
                             roundedCorners = customConfig.roundedControlCorners,
                             isLightSurface = isLightSurface,
+                            hasPosterBackdrop = hasActivePoster,
                             palette = callPalette,
                             reducedMotion = reducedMotion,
                             hapticEnabled = hapticEnabled,
@@ -710,10 +726,8 @@ fun UnifiedCallScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 15.dp)
-                            .padding(top = if (isCompact) 6.dp else 14.dp, bottom = 6.dp),
-                        contentAlignment = Alignment.TopCenter
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.TopStart
                     ) {
                         CallerIdentityStage(
                             call = call,
@@ -724,6 +738,7 @@ fun UnifiedCallScreen(
                             useDotMatrixAvatar = useDotMatrixAvatars,
                             customConfig = customConfig,
                             compactMode = isCompact,
+                            isLocked = isLocked,
                             spamNotice = spamNotice,
                             modifier = Modifier
                                 .testTag("caller_identity_card")
@@ -1228,12 +1243,22 @@ internal fun resolveIncomingDragTargetName(
     isRtl = isRtl
 ).name
 
+internal const val SLIDE_TO_ANSWER_COMMIT_FRACTION = 0.82f
+
+internal fun evaluateSlideCompletionFraction(
+    logicalDragPx: Float,
+    maxTravelPx: Float
+): Float = if (maxTravelPx <= 0f) 0f else (logicalDragPx / maxTravelPx).coerceIn(0f, 1f)
+
 @Composable
 private fun IncomingCallStage(
     callId: String,
+    callState: CallState,
+    isLocked: Boolean,
     forceRevealed: Boolean,
     hasVoicemailConfigured: Boolean,
-    isLightSurface: Boolean = false,
+    canSendQuickReply: Boolean,
+    @Suppress("UNUSED_PARAMETER") isLightSurface: Boolean = false,
     palette: CallControlPalette = CallControlPalette.Default,
     reducedMotion: Boolean,
     hapticEnabled: Boolean,
@@ -1241,572 +1266,617 @@ private fun IncomingCallStage(
     onAnswer: () -> Unit,
     onDecline: () -> Unit,
     onSendToVoicemail: () -> Unit,
-    onOpenQuickReply: () -> Unit
+    onOpenQuickReply: () -> Unit,
+    onOpenRemindMe: () -> Unit
 ) {
-    val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val currentCallState by rememberUpdatedState(callState)
     val currentOnAnswer by rememberUpdatedState(onAnswer)
     val currentOnDecline by rememberUpdatedState(onDecline)
     val currentOnSendToVoicemail by rememberUpdatedState(onSendToVoicemail)
     val currentOnOpenQuickReply by rememberUpdatedState(onOpenQuickReply)
+    val currentOnOpenRemindMe by rememberUpdatedState(onOpenRemindMe)
+
+    var answerActionInFlight by remember(callId) { mutableStateOf(false) }
+    var declineActionInFlight by remember(callId) { mutableStateOf(false) }
+    var answeredForCallId by remember(callId) { mutableStateOf(false) }
+
+    LaunchedEffect(callId, answerActionInFlight) {
+        if (answerActionInFlight) {
+            delay(250L)
+            answerActionInFlight = false
+        }
+    }
+
+    LaunchedEffect(callId, declineActionInFlight) {
+        if (declineActionInFlight) {
+            delay(250L)
+            declineActionInFlight = false
+        }
+    }
+
+    LaunchedEffect(callId, callState, isAnswerPending) {
+        if (!callState.isRinging || isAnswerPending) return@LaunchedEffect
+        // Reset single-answer guard if an answer dispatch failed while call remained ringing
+        if (answeredForCallId && !answerActionInFlight) {
+            delay(1_200L)
+            if (currentCallState.isRinging && !isAnswerPending) {
+                answeredForCallId = false
+            }
+        }
+    }
+
+    val dispatchAnswerOnce: () -> Unit = {
+        if (currentCallState.isRinging && !answerActionInFlight && !answeredForCallId && !isAnswerPending) {
+            answeredForCallId = true
+            answerActionInFlight = true
+            currentOnAnswer()
+        }
+    }
+    val dispatchDeclineOnce: () -> Unit = {
+        if (currentCallState.isRinging && !declineActionInFlight) {
+            declineActionInFlight = true
+            currentOnDecline()
+        }
+    }
+    val dispatchVoicemailOnce: () -> Unit = {
+        if (currentCallState.isRinging && !declineActionInFlight) {
+            declineActionInFlight = true
+            currentOnSendToVoicemail()
+        }
+    }
+
+    val showLockedSlider = isLocked && !forceRevealed
+
+    AnimatedContent(
+        targetState = showLockedSlider,
+        transitionSpec = {
+            fadeIn(tween(if (reducedMotion) 1 else 180)) togetherWith
+                fadeOut(tween(if (reducedMotion) 1 else 140))
+        },
+        label = "IncomingPresentationMode"
+    ) { lockedMode ->
+        if (lockedMode) {
+            LockedSlideToAnswerStage(
+                callId = callId,
+                callState = callState,
+                palette = palette,
+                reducedMotion = reducedMotion,
+                hapticEnabled = hapticEnabled,
+                hasVoicemailConfigured = hasVoicemailConfigured,
+                canSendQuickReply = canSendQuickReply,
+                isAnswerPending = isAnswerPending || answeredForCallId,
+                onSlideComplete = dispatchAnswerOnce,
+                onDecline = dispatchDeclineOnce,
+                onSendToVoicemail = dispatchVoicemailOnce,
+                onOpenQuickReply = { currentOnOpenQuickReply() },
+                onOpenRemindMe = { currentOnOpenRemindMe() }
+            )
+        } else {
+            UnlockedIncomingButtonsStage(
+                palette = palette,
+                hasVoicemailConfigured = hasVoicemailConfigured,
+                canSendQuickReply = canSendQuickReply,
+                isAnswerPending = isAnswerPending || answeredForCallId,
+                onAnswer = dispatchAnswerOnce,
+                onDecline = dispatchDeclineOnce,
+                onSendToVoicemail = dispatchVoicemailOnce,
+                onOpenQuickReply = { currentOnOpenQuickReply() },
+                onOpenRemindMe = { currentOnOpenRemindMe() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun IncomingUtilityActionItem(
+    @DrawableRes iconRes: Int,
+    label: String,
+    ink: Color,
+    enabled: Boolean = true,
+    tag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .testTag(tag)
+            .widthIn(min = 64.dp)
+            .heightIn(min = 52.dp)
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .alpha(if (enabled) 1f else 0.38f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        LineIcon(
+            iconRes = iconRes,
+            contentDescription = null,
+            tint = ink,
+            modifier = Modifier.size(22.dp)
+        )
+        Text(
+            text = label,
+            fontFamily = NeutralSansFamily,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun LockedSlideToAnswerStage(
+    callId: String,
+    callState: CallState,
+    palette: CallControlPalette,
+    reducedMotion: Boolean,
+    hapticEnabled: Boolean,
+    hasVoicemailConfigured: Boolean,
+    canSendQuickReply: Boolean,
+    isAnswerPending: Boolean,
+    onSlideComplete: () -> Unit,
+    onDecline: () -> Unit,
+    onSendToVoicemail: () -> Unit,
+    onOpenQuickReply: () -> Unit,
+    onOpenRemindMe: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val currentCallState by rememberUpdatedState(callState)
+    val currentOnSlideComplete by rememberUpdatedState(onSlideComplete)
+    val currentOnDecline by rememberUpdatedState(onDecline)
+    val currentOnVoicemail by rememberUpdatedState(onSendToVoicemail)
+    val currentOnMessage by rememberUpdatedState(onOpenQuickReply)
+    val currentOnRemind by rememberUpdatedState(onOpenRemindMe)
     val answerLabel = stringResource(R.string.action_answer)
     val declineLabel = stringResource(R.string.action_decline)
-    val ringStrokeColor = palette.ringAccent
-    val pillDefaultBg = palette.pillDefaultBg
-    val pillDefaultFg = palette.pillDefaultFg
-    val pillSelectedBg = palette.pillSelectedBg
-    val pillSelectedFg = palette.pillSelectedFg
-    val pillBorder = palette.panelBorder
-    val hintInk = palette.incomingBackdropInk
-    val thumbIdleBg = palette.handleBg
-    val thumbIdleIcon = palette.handleIconTint
 
-    var isHolding by remember(callId) { mutableStateOf(false) }
-    var dragX by remember(callId) { mutableFloatStateOf(0f) }
-    var dragY by remember(callId) { mutableFloatStateOf(0f) }
-    var activeTarget by remember(callId) { mutableStateOf(IncomingHoldTarget.NONE) }
-    var actionInFlight by remember(callId) { mutableStateOf(false) }
+    var isDragging by remember(callId) { mutableStateOf(false) }
+    var dragOffsetPx by remember(callId) { mutableFloatStateOf(0f) }
+    var snappedToEnd by remember(callId) { mutableStateOf(false) }
     var showTapHint by remember(callId) { mutableStateOf(false) }
-    var tapBounceNonce by remember(callId) { mutableIntStateOf(0) }
+    var tapHintNonce by remember(callId) { mutableIntStateOf(0) }
 
-    LaunchedEffect(callId, actionInFlight) {
-        if (actionInFlight) {
-            delay(200L)
-            actionInFlight = false
+    LaunchedEffect(callId, callState) {
+        if (!callState.isRinging) {
+            isDragging = false
+            dragOffsetPx = 0f
+            snappedToEnd = false
         }
     }
 
-    val triggerTerminalAction: (() -> Unit) -> Unit = { action ->
-        if (!actionInFlight) {
-            actionInFlight = true
-            action()
-        }
-    }
-
-    LaunchedEffect(showTapHint, tapBounceNonce) {
+    LaunchedEffect(showTapHint, tapHintNonce) {
         if (showTapHint) {
-            delay(1800L)
+            delay(1_800L)
             showTapHint = false
         }
     }
 
-    val effectivelyRevealed = forceRevealed || isHolding
-    val verticalCommitPx = with(density) { 64.dp.toPx() }
-    val maxDragYPx = with(density) { 78.dp.toPx() }
-
-    val animDragX by animateFloatAsState(
-        targetValue = dragX,
-        animationSpec = if (isHolding || reducedMotion) tween(0) else spring(
-            dampingRatio = 0.7f,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "IncomingThumbX"
-    )
-    val animDragY by animateFloatAsState(
-        targetValue = dragY,
-        animationSpec = if (isHolding || reducedMotion) tween(0) else spring(
-            dampingRatio = 0.7f,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "IncomingThumbY"
-    )
-    val tapNudgeScale by animateFloatAsState(
-        targetValue = if (showTapHint && !isHolding && !reducedMotion) 1.07f else if (isHolding) 0.9f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
-        label = "IncomingThumbScale"
-    )
-
-    val staticArenaGlow = remember(ringStrokeColor) {
-        Brush.radialGradient(
-            colors = listOf(
-                ringStrokeColor.copy(alpha = 0.08f),
-                ringStrokeColor.copy(alpha = 0.02f),
-                Color.Transparent
-            )
-        )
-    }
+    val trackHeight = 76.dp
+    val handleSize = 64.dp
+    val trackInnerPadding = 6.dp
+    val physicalSign = if (isRtl) -1f else 1f
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp)
-            .padding(bottom = 22.dp),
+            .padding(bottom = 28.dp)
+            .testTag("incoming_locked_stage"),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Top Voicemail Horizon action (smoothly revealed on hold when configured, unboxed at rest)
-        Box(
-            modifier = Modifier.height(44.dp),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = effectivelyRevealed && hasVoicemailConfigured,
-                enter = if (reducedMotion) fadeIn(tween(1)) else {
-                    fadeIn(tween(180)) + scaleIn(initialScale = 0.88f, animationSpec = spring(dampingRatio = 0.75f))
-                },
-                exit = if (reducedMotion) fadeOut(tween(1)) else {
-                    fadeOut(tween(140)) + scaleOut(targetScale = 0.9f)
-                }
-            ) {
-                val vmSelected = activeTarget == IncomingHoldTarget.VOICEMAIL
-                val vmBg by animateColorAsState(
-                    targetValue = if (vmSelected) pillSelectedBg else Color.Transparent,
-                    animationSpec = tween(140),
-                    label = "VmPillBg"
-                )
-                val vmFg by animateColorAsState(
-                    targetValue = if (vmSelected) pillSelectedFg else palette.inkPrimary,
-                    animationSpec = tween(140),
-                    label = "VmPillFg"
-                )
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(vmBg)
-                        .then(
-                            if (forceRevealed) {
-                                Modifier.clickable(role = Role.Button) { triggerTerminalAction(onSendToVoicemail) }
-                            } else Modifier
-                        )
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    LineIcon(
-                        iconRes = R.drawable.ic_line_voicemail,
-                        contentDescription = null,
-                        tint = vmFg,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Send to Voicemail",
-                        fontFamily = NeutralSansFamily,
-                        fontSize = 13.sp,
-                        fontWeight = if (vmSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = vmFg
-                    )
-                }
-            }
+            IncomingUtilityActionItem(
+                iconRes = R.drawable.ic_line_reminder,
+                label = "Remind me",
+                ink = palette.inkPrimary.copy(alpha = 0.90f),
+                tag = "incoming_remind_me_button",
+                onClick = { currentOnRemind() },
+                modifier = Modifier.weight(1f)
+            )
+            IncomingUtilityActionItem(
+                iconRes = R.drawable.ic_line_call_end_filled,
+                label = "Decline",
+                ink = ViceColors.EndCallRed,
+                enabled = !isAnswerPending,
+                tag = "incoming_locked_decline",
+                onClick = { currentOnDecline() },
+                modifier = Modifier.weight(1f)
+            )
+            IncomingUtilityActionItem(
+                iconRes = R.drawable.ic_line_message,
+                label = "Message",
+                ink = palette.inkPrimary.copy(alpha = 0.90f),
+                enabled = canSendQuickReply,
+                tag = "incoming_message_button",
+                onClick = { currentOnMessage() },
+                modifier = Modifier.weight(1f)
+            )
         }
 
-        // Main Gesture Arena: Stationary Horizon track + sliding center handle docking cleanly onto Answer / Decline
+        Spacer(modifier = Modifier.height(26.dp))
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(192.dp),
-            contentAlignment = Alignment.Center
+                .height(trackHeight)
+                .clip(CircleShape)
+                .background(palette.chipBg.copy(alpha = 0.56f))
+                .testTag("incoming_slide_to_answer_track"),
+            contentAlignment = Alignment.CenterStart
         ) {
-            val targetOffsetDp = (maxWidth / 2f - 44.dp).coerceAtLeast(88.dp)
-            val targetOffsetPx = with(density) { targetOffsetDp.toPx() }
-            val commitThresholdPx = with(density) { incomingCommitThresholdDp(targetOffsetDp).toPx() }
-            val physicalSign = if (isRtl) -1f else 1f
-            val logicalDragX = dragX * physicalSign
-            val dockDragX = when (activeTarget) {
-                IncomingHoldTarget.ANSWER -> targetOffsetPx * physicalSign
-                IncomingHoldTarget.DECLINE -> -targetOffsetPx * physicalSign
-                else -> animDragX
-            }
-            val smoothDockX by animateFloatAsState(
-                targetValue = dockDragX,
-                animationSpec = if (reducedMotion) tween(1) else spring(
-                    dampingRatio = 0.78f,
-                    stiffness = Spring.StiffnessMediumLow
-                ),
-                label = "IncomingDockX"
-            )
+            val trackWidthPx = with(density) { maxWidth.toPx() }
+            val handlePx = with(density) { handleSize.toPx() }
+            val paddingPx = with(density) { trackInnerPadding.toPx() }
+            val maxTravelPx = (trackWidthPx - handlePx - paddingPx * 2f).coerceAtLeast(1f)
 
-            // Calm Horizon guide line + subtle static center glow (no pulsing concentric circles)
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val maxGlowRadius = size.minDimension * 0.42f
-                drawCircle(
-                    brush = staticArenaGlow,
-                    center = center,
-                    radius = maxGlowRadius
-                )
-
-                val trackSpan = (size.width * 0.34f).coerceAtMost(132.dp.toPx())
-                drawLine(
-                    brush = Brush.horizontalGradient(
-                        0f to Color.Transparent,
-                        0.5f to ringStrokeColor.copy(alpha = if (effectivelyRevealed) 0.24f else 0.14f),
-                        1f to Color.Transparent,
-                        startX = center.x - trackSpan,
-                        endX = center.x + trackSpan
-                    ),
-                    start = Offset(center.x - trackSpan, center.y),
-                    end = Offset(center.x + trackSpan, center.y),
-                    strokeWidth = 0.8.dp.toPx()
-                )
-
-                // Precision directional progress dots on Horizon axis when holding
-                if (effectivelyRevealed) {
-                    val leftActive = dragX < -10f
-                    val rightActive = dragX > 10f
-                    val leftColor = if (isRtl) ViceColors.AnswerCallGreen else ViceColors.EndCallRed
-                    val rightColor = if (isRtl) ViceColors.EndCallRed else ViceColors.AnswerCallGreen
-                    listOf(48.dp.toPx(), 64.dp.toPx(), 80.dp.toPx()).forEachIndexed { idx, dx ->
-                        val leftFactor = ((-dragX / commitThresholdPx) - idx * 0.22f).coerceIn(0f, 1f)
-                        val rightFactor = ((dragX / commitThresholdPx) - idx * 0.22f).coerceIn(0f, 1f)
-                        drawCircle(
-                            color = if (leftActive) {
-                                leftColor.copy(alpha = 0.28f + 0.65f * leftFactor)
-                            } else {
-                                ringStrokeColor.copy(alpha = 0.24f)
-                            },
-                            radius = (1.5f + leftFactor * 0.9f).dp.toPx(),
-                            center = Offset(center.x - dx, center.y)
-                        )
-                        drawCircle(
-                            color = if (rightActive) {
-                                rightColor.copy(alpha = 0.28f + 0.65f * rightFactor)
-                            } else {
-                                ringStrokeColor.copy(alpha = 0.24f)
-                            },
-                            radius = (1.5f + rightFactor * 0.9f).dp.toPx(),
-                            center = Offset(center.x + dx, center.y)
-                        )
-                    }
-                }
-            }
-
-            // Left (Start): Un-boxed minimalist Decline icon centered on track axis (fades smoothly as slider docks on it)
-            IncomingActionTargetOrb(
-                visible = effectivelyRevealed,
-                reducedMotion = reducedMotion,
-                iconRes = R.drawable.ic_line_call_end,
-                label = declineLabel,
-                accentColor = ViceColors.EndCallRed,
-                isLightSurface = isLightSurface,
-                secondaryInk = palette.incomingBackdropInk,
-                selected = activeTarget == IncomingHoldTarget.DECLINE,
-                progress = (-logicalDragX / commitThresholdPx).coerceIn(0f, 1f),
-                forceClickable = forceRevealed,
-                onAction = { triggerTerminalAction { currentOnDecline() } },
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 6.dp)
-            )
-
-            // Right (End): Un-boxed minimalist Answer icon centered on track axis (fades smoothly as slider docks on it)
-            IncomingActionTargetOrb(
-                visible = effectivelyRevealed,
-                reducedMotion = reducedMotion,
-                iconRes = R.drawable.ic_line_call,
-                label = answerLabel,
-                accentColor = ViceColors.AnswerCallGreen,
-                isLightSurface = isLightSurface,
-                secondaryInk = palette.incomingBackdropInk,
-                selected = activeTarget == IncomingHoldTarget.ANSWER,
-                progress = (logicalDragX / commitThresholdPx).coerceIn(0f, 1f),
-                forceClickable = forceRevealed,
-                onAction = { triggerTerminalAction { currentOnAnswer() } },
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 6.dp)
-            )
-
-            // Center Continuous Hold-and-Slide Handle (remains mounted cleanly throughout the gesture!)
-            if (!forceRevealed) {
-                val handleColor by animateColorAsState(
-                    targetValue = when (activeTarget) {
-                        IncomingHoldTarget.ANSWER -> ViceColors.AnswerCallGreen
-                        IncomingHoldTarget.DECLINE -> ViceColors.EndCallRed
-                        else -> if (isHolding) thumbIdleBg.copy(alpha = 0.92f) else thumbIdleBg
-                    },
-                    animationSpec = tween(110),
-                    label = "HandleColor"
-                )
-                val handleIconTint by animateColorAsState(
-                    targetValue = when (activeTarget) {
-                        IncomingHoldTarget.ANSWER, IncomingHoldTarget.DECLINE -> Color.White
-                        else -> thumbIdleIcon
-                    },
-                    animationSpec = tween(110),
-                    label = "HandleIconTint"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .size(124.dp)
-                        .pointerInput(callId, hasVoicemailConfigured, hapticEnabled, targetOffsetPx) {
-                            coroutineScope {
-                                awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                    var stillPressed = true
-                                    var totalDragX = 0f
-                                    var totalDragY = 0f
-                                    var revealedInGesture = false
-                                    var lastTarget = IncomingHoldTarget.NONE
-
-                                    val holdRevealJob = launch {
-                                        delay(85L)
-                                        if (stillPressed && !revealedInGesture) {
-                                            revealedInGesture = true
-                                            isHolding = true
-                                            showTapHint = false
-                                            if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        }
-                                    }
-
-                                    var committed = IncomingHoldTarget.NONE
-                                    try {
-                                        while (stillPressed) {
-                                            val event = awaitPointerEvent()
-                                            val change = event.changes.firstOrNull { it.id == down.id }
-                                            if (change == null || !change.pressed) {
-                                                stillPressed = false
-                                                break
-                                            }
-
-                                            val delta = change.position - change.previousPosition
-                                            totalDragX += delta.x
-                                            totalDragY += delta.y
-
-                                            if (!revealedInGesture &&
-                                                kotlin.math.hypot(totalDragX.toDouble(), totalDragY.toDouble()) > viewConfiguration.touchSlop
-                                            ) {
-                                                revealedInGesture = true
-                                                isHolding = true
-                                                showTapHint = false
-                                                if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            }
-
-                                            if (revealedInGesture) {
-                                                change.consume()
-                                                val clampedX = totalDragX.coerceIn(-targetOffsetPx, targetOffsetPx)
-                                                val clampedY = totalDragY.coerceIn(-maxDragYPx, maxDragYPx)
-                                                dragX = clampedX
-                                                dragY = clampedY
-
-                                                val target = resolveIncomingHoldTarget(
-                                                    dragX = clampedX,
-                                                    dragY = clampedY,
-                                                    commitThresholdPx = commitThresholdPx,
-                                                    verticalCommitPx = verticalCommitPx,
-                                                    hasVoicemailConfigured = hasVoicemailConfigured,
-                                                    isRtl = isRtl
-                                                )
-                                                if (target != lastTarget) {
-                                                    lastTarget = target
-                                                    if (target != IncomingHoldTarget.NONE && hapticEnabled) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    }
-                                                }
-                                                activeTarget = target
-                                            }
-                                        }
-
-                                        committed = if (revealedInGesture) activeTarget else IncomingHoldTarget.NONE
-                                        if (!revealedInGesture) {
-                                            tapBounceNonce++
-                                            showTapHint = true
-                                            if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                    } finally {
-                                        holdRevealJob.cancel()
-                                        isHolding = false
-                                        dragX = 0f
-                                        dragY = 0f
-                                        activeTarget = IncomingHoldTarget.NONE
-                                    }
-
-                                    when (committed) {
-                                        IncomingHoldTarget.ANSWER -> triggerTerminalAction { currentOnAnswer() }
-                                        IncomingHoldTarget.DECLINE -> triggerTerminalAction { currentOnDecline() }
-                                        IncomingHoldTarget.VOICEMAIL -> triggerTerminalAction { currentOnSendToVoicemail() }
-                                        IncomingHoldTarget.QUICK_REPLY -> currentOnOpenQuickReply()
-                                        IncomingHoldTarget.NONE -> Unit
-                                    }
-                                }
-                            }
-                        }
-                        .semantics {
-                            contentDescription = "Incoming call control. Hold to reveal answer and decline."
-                            role = Role.Button
-                            customActions = buildList {
-                                add(CustomAccessibilityAction(answerLabel) { triggerTerminalAction { currentOnAnswer() }; true })
-                                add(CustomAccessibilityAction(declineLabel) { triggerTerminalAction { currentOnDecline() }; true })
-                                add(CustomAccessibilityAction("Quick reply") { currentOnOpenQuickReply(); true })
-                                if (hasVoicemailConfigured) {
-                                    add(CustomAccessibilityAction("Send to Voicemail") { triggerTerminalAction { currentOnSendToVoicemail() }; true })
-                                }
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .offset { IntOffset(smoothDockX.roundToInt(), (animDragY * 0.42f).roundToInt()) }
-                            .size(56.dp)
-                            .graphicsLayer {
-                                scaleX = tapNudgeScale
-                                scaleY = tapNudgeScale
-                            }
-                            .clip(CircleShape)
-                            .background(handleColor)
-                            .border(
-                                width = if (isHolding) 1.dp else 0.75.dp,
-                                color = palette.handleBorderTint.copy(alpha = if (isHolding) 0.36f else 0.14f),
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        LineIcon(
-                            iconRes = if (activeTarget == IncomingHoldTarget.DECLINE) R.drawable.ic_line_call_end else R.drawable.ic_line_call,
-                            contentDescription = null,
-                            tint = handleIconTint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Bottom: Quick reply Horizon action (when held or forceRevealed) OR subtle tap hint caption on quick tap
-        Box(
-            modifier = Modifier.height(44.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = effectivelyRevealed,
-                enter = if (reducedMotion) fadeIn(tween(1)) else {
-                    fadeIn(tween(180)) + scaleIn(initialScale = 0.88f, animationSpec = spring(dampingRatio = 0.75f))
+            val targetPx = if (isAnswerPending || snappedToEnd) maxTravelPx else dragOffsetPx
+            val animatedOffsetPx by animateFloatAsState(
+                targetValue = targetPx.coerceIn(0f, maxTravelPx),
+                animationSpec = when {
+                    isDragging || reducedMotion -> tween(0)
+                    else -> spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow)
                 },
-                exit = if (reducedMotion) fadeOut(tween(1)) else {
-                    fadeOut(tween(140)) + scaleOut(targetScale = 0.9f)
-                }
-            ) {
-                val qrSelected = activeTarget == IncomingHoldTarget.QUICK_REPLY
-                val qrBg by animateColorAsState(
-                    targetValue = if (qrSelected) pillSelectedBg else Color.Transparent,
-                    animationSpec = tween(140),
-                    label = "QrPillBg"
-                )
-                val qrFg by animateColorAsState(
-                    targetValue = if (qrSelected) pillSelectedFg else palette.inkPrimary,
-                    animationSpec = tween(140),
-                    label = "QrPillFg"
-                )
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(qrBg)
-                        .then(
-                            if (forceRevealed) {
-                                Modifier.clickable(role = Role.Button, onClick = onOpenQuickReply)
-                            } else Modifier
-                        )
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    LineIcon(
-                        iconRes = R.drawable.ic_line_message,
-                        contentDescription = null,
-                        tint = qrFg,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Quick reply",
-                        fontFamily = NeutralSansFamily,
-                        fontSize = 13.sp,
-                        fontWeight = if (qrSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = qrFg
-                    )
-                }
-            }
+                label = "SlideToAnswerHandleOffset"
+            )
+            val progress = evaluateSlideCompletionFraction(
+                logicalDragPx = if (isDragging) dragOffsetPx else animatedOffsetPx,
+                maxTravelPx = maxTravelPx
+            )
+            val labelAlpha = (1f - progress * 1.65f).coerceIn(0f, 1f)
+            val tapNudgeScale by animateFloatAsState(
+                targetValue = if (showTapHint && !isDragging && !reducedMotion) 1.07f else 1f,
+                animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium),
+                label = "SlideHandleTapNudge"
+            )
+            val thresholdReached = progress >= SLIDE_TO_ANSWER_COMMIT_FRACTION
 
-            androidx.compose.animation.AnimatedVisibility(
-                visible = !effectivelyRevealed && (showTapHint || isAnswerPending),
-                enter = fadeIn(tween(160)),
-                exit = fadeOut(tween(240))
+            Row(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = handleSize + 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = if (isAnswerPending) "Answering…" else "Hold to answer or decline",
+                    text = if (isAnswerPending || snappedToEnd) "Answering…" else "slide to answer",
                     fontFamily = NeutralSansFamily,
-                    fontSize = 13.sp,
-                    color = hintInk
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.2.sp,
+                    color = palette.inkPrimary.copy(alpha = 0.86f * labelAlpha)
                 )
+                if (!isAnswerPending && !snappedToEnd) {
+                    LineIcon(
+                        iconRes = R.drawable.ic_line_chevron_right,
+                        contentDescription = null,
+                        tint = palette.inkSecondary.copy(alpha = 0.56f * labelAlpha),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .padding(trackInnerPadding)
+                    .fillMaxWidth()
+                    .height(handleSize)
+                    .pointerInput(callId, maxTravelPx, isRtl, hapticEnabled) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (!currentCallState.isRinging || isAnswerPending || snappedToEnd) {
+                                return@awaitEachGesture
+                            }
+                            var activePointerPressed = true
+                            var accumulatedLogicalPx = 0f
+                            var passedSlop = false
+                            var passedThresholdHaptic = false
+                            var completedCleanly = false
+
+                            try {
+                                while (activePointerPressed) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                    if (change == null) {
+                                        activePointerPressed = false
+                                        break
+                                    }
+                                    if (change.isConsumed) {
+                                        activePointerPressed = false
+                                        break
+                                    }
+                                    if (!change.pressed) {
+                                        val releaseFraction = evaluateSlideCompletionFraction(
+                                            accumulatedLogicalPx,
+                                            maxTravelPx
+                                        )
+                                        if (passedSlop &&
+                                            releaseFraction >= SLIDE_TO_ANSWER_COMMIT_FRACTION &&
+                                            currentCallState.isRinging
+                                        ) {
+                                            completedCleanly = true
+                                        }
+                                        activePointerPressed = false
+                                        break
+                                    }
+
+                                    val deltaX = (change.position.x - change.previousPosition.x) * physicalSign
+                                    accumulatedLogicalPx = (accumulatedLogicalPx + deltaX).coerceIn(0f, maxTravelPx)
+
+                                    if (!passedSlop &&
+                                        kotlin.math.abs(accumulatedLogicalPx) >= viewConfiguration.touchSlop
+                                    ) {
+                                        passedSlop = true
+                                        isDragging = true
+                                        showTapHint = false
+                                        if (hapticEnabled) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+
+                                    if (passedSlop) {
+                                        change.consume()
+                                        dragOffsetPx = accumulatedLogicalPx
+                                        val nowFraction = evaluateSlideCompletionFraction(accumulatedLogicalPx, maxTravelPx)
+                                        val crossed = nowFraction >= SLIDE_TO_ANSWER_COMMIT_FRACTION
+                                        if (crossed && !passedThresholdHaptic) {
+                                            passedThresholdHaptic = true
+                                            if (hapticEnabled) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+                                        } else if (!crossed && nowFraction < SLIDE_TO_ANSWER_COMMIT_FRACTION - 0.08f) {
+                                            passedThresholdHaptic = false
+                                        }
+                                    }
+                                }
+                            } finally {
+                                if (completedCleanly && currentCallState.isRinging) {
+                                    snappedToEnd = true
+                                } else {
+                                    dragOffsetPx = 0f
+                                    if (!passedSlop && currentCallState.isRinging) {
+                                        tapHintNonce++
+                                        showTapHint = true
+                                    }
+                                }
+                                isDragging = false
+                            }
+
+                            if (completedCleanly && currentCallState.isRinging) {
+                                if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                currentOnSlideComplete()
+                            } else {
+                                snappedToEnd = false
+                            }
+                        }
+                    }
+                    .semantics {
+                        contentDescription = "Slide right to answer incoming call"
+                        stateDescription = if (isAnswerPending || snappedToEnd) "Answering" else "Waiting"
+                        role = Role.Button
+                        customActions = buildList {
+                            add(CustomAccessibilityAction(answerLabel) {
+                                if (currentCallState.isRinging) {
+                                    snappedToEnd = true
+                                    currentOnSlideComplete()
+                                    true
+                                } else false
+                            })
+                            add(CustomAccessibilityAction(declineLabel) {
+                                if (currentCallState.isRinging) {
+                                    currentOnDecline()
+                                    true
+                                } else false
+                            })
+                            add(CustomAccessibilityAction("Remind me") { currentOnRemind(); true })
+                            if (canSendQuickReply) {
+                                add(CustomAccessibilityAction("Message") { currentOnMessage(); true })
+                            }
+                            if (hasVoicemailConfigured) {
+                                add(CustomAccessibilityAction("Send to Voicemail") { currentOnVoicemail(); true })
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset((animatedOffsetPx * physicalSign).roundToInt(), 0)
+                        }
+                        .size(handleSize)
+                        .graphicsLayer {
+                            val boost = if (thresholdReached || snappedToEnd) 1.04f else 1f
+                            scaleX = tapNudgeScale * boost
+                            scaleY = tapNudgeScale * boost
+                        }
+                        .clip(CircleShape)
+                        .background(ViceColors.AnswerCallGreen)
+                        .testTag("incoming_slide_handle"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LineIcon(
+                        iconRes = R.drawable.ic_line_call_filled,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun IncomingActionTargetOrb(
-    visible: Boolean,
-    reducedMotion: Boolean,
-    @DrawableRes iconRes: Int,
-    label: String,
-    accentColor: Color,
-    isLightSurface: Boolean,
-    secondaryInk: Color = ViceColors.SecondaryText,
-    selected: Boolean,
-    progress: Float,
-    forceClickable: Boolean,
-    onAction: () -> Unit,
-    modifier: Modifier = Modifier
+private fun UnlockedIncomingButtonsStage(
+    palette: CallControlPalette,
+    hasVoicemailConfigured: Boolean,
+    canSendQuickReply: Boolean,
+    isAnswerPending: Boolean,
+    onAnswer: () -> Unit,
+    onDecline: () -> Unit,
+    onSendToVoicemail: () -> Unit,
+    onOpenQuickReply: () -> Unit,
+    onOpenRemindMe: () -> Unit
 ) {
-    AnimatedVisibility(
-        visible = visible,
-        modifier = modifier,
-        enter = if (reducedMotion) fadeIn(tween(1)) else {
-            fadeIn(tween(160)) + scaleIn(initialScale = 0.84f, animationSpec = spring(dampingRatio = 0.78f))
-        },
-        exit = if (reducedMotion) fadeOut(tween(1)) else {
-            fadeOut(tween(130)) + scaleOut(targetScale = 0.86f)
-        }
-    ) {
-        // Static bare icon fades smoothly as the sliding handle arrives onto the exact slot (prevents double circles!)
-        val staticIconAlpha by animateFloatAsState(
-            targetValue = if (forceClickable) 1f else (1f - progress * 1.45f).coerceIn(0f, 1f),
-            animationSpec = tween(90),
-            label = "IncomingStaticAlpha"
-        )
-        val labelInk = if (selected) accentColor else secondaryInk
+    val answerLabel = stringResource(R.string.action_answer)
+    val declineLabel = stringResource(R.string.action_decline)
 
-        Box(
-            modifier = Modifier
-                .size(width = 76.dp, height = 104.dp)
-                .then(
-                    if (forceClickable) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onAction
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 26.dp)
+            .testTag("incoming_unlocked_stage"),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        CallPrimaryGridMetricsBox(modifier = Modifier.fillMaxWidth()) { buttonSize, _, endIconSize, sidePadding, rowSpacing, iconLabelGap, labelSizeSp ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = sidePadding + 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IncomingUtilityActionItem(
+                        iconRes = R.drawable.ic_line_reminder,
+                        label = "Remind me",
+                        ink = palette.inkPrimary,
+                        tag = "incoming_remind_me_button",
+                        onClick = onOpenRemindMe
+                    )
+                    if (hasVoicemailConfigured) {
+                        IncomingUtilityActionItem(
+                            iconRes = R.drawable.ic_line_voicemail,
+                            label = "Send to Voicemail",
+                            ink = palette.inkPrimary,
+                            tag = "incoming_voicemail_button",
+                            onClick = onSendToVoicemail
                         )
-                    } else Modifier
-                )
-                .semantics {
-                    contentDescription = label
-                    role = Role.Button
-                    onClick(label = label) { onAction(); true }
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            // Bare minimal glyph dead-center on the horizontal slider track axis (zero rounded frame)
-            LineIcon(
-                iconRes = iconRes,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier
-                    .size(26.dp)
-                    .alpha(staticIconAlpha)
-            )
-            Text(
-                text = label.uppercase(),
-                fontFamily = NeutralSansFamily,
-                fontSize = 10.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                letterSpacing = 1.2.sp,
-                color = labelInk,
-                maxLines = 1,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .offset(y = 42.dp)
-            )
+                    }
+                    IncomingUtilityActionItem(
+                        iconRes = R.drawable.ic_line_message,
+                        label = "Message",
+                        ink = palette.inkPrimary,
+                        enabled = canSendQuickReply,
+                        tag = "incoming_message_button",
+                        onClick = onOpenQuickReply
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(rowSpacing))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = sidePadding + 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(min = buttonSize)
+                            .testTag("incoming_decline_button")
+                            .semantics {
+                                contentDescription = declineLabel
+                                role = Role.Button
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDecline
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(buttonSize)
+                                .clip(CircleShape)
+                                .background(ViceColors.EndCallRed),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LineIcon(
+                                iconRes = R.drawable.ic_line_call_end_filled,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(endIconSize)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(iconLabelGap))
+                        Text(
+                            text = "Decline",
+                            fontFamily = NeutralSansFamily,
+                            fontSize = labelSizeSp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.inkPrimary,
+                            maxLines = 1
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .widthIn(min = buttonSize)
+                            .testTag("incoming_answer_button")
+                            .semantics {
+                                contentDescription = answerLabel
+                                role = Role.Button
+                            }
+                            .clickable(
+                                enabled = !isAnswerPending,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onAnswer
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(buttonSize)
+                                .clip(CircleShape)
+                                .background(ViceColors.AnswerCallGreen)
+                                .alpha(if (isAnswerPending) 0.72f else 1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LineIcon(
+                                iconRes = R.drawable.ic_line_call_filled,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(endIconSize)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(iconLabelGap))
+                        Text(
+                            text = if (isAnswerPending) "Answering…" else "Answer",
+                            fontFamily = NeutralSansFamily,
+                            fontSize = labelSizeSp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.inkPrimary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1814,9 +1884,9 @@ private fun IncomingActionTargetOrb(
 private fun Modifier.horizonScrimBackdrop(panelBg: Color): Modifier =
     this.background(
         Brush.verticalGradient(
-            0.0f to panelBg.copy(alpha = 0.72f),
-            0.22f to panelBg.copy(alpha = 0.90f),
-            0.55f to panelBg.copy(alpha = 0.97f),
+            0.0f to panelBg.copy(alpha = 0.68f),
+            0.28f to panelBg.copy(alpha = 0.84f),
+            0.68f to panelBg.copy(alpha = 0.94f),
             1.0f to panelBg
         )
     )
@@ -1838,6 +1908,554 @@ private fun HorizonDivider(color: Color, modifier: Modifier = Modifier) {
     )
 }
 
+internal enum class CallCircleGlyphKind {
+    SPEAKER,
+    BLUETOOTH,
+    HEADSET,
+    VIDEO,
+    MIC,
+    MIC_OFF,
+    MORE,
+    END_CALL,
+    KEYPAD
+}
+
+@Composable
+internal fun CallCircleGlyph(
+    kind: CallCircleGlyphKind,
+    tint: Color,
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
+    when (kind) {
+        CallCircleGlyphKind.BLUETOOTH -> LineIcon(
+            iconRes = R.drawable.ic_line_bluetooth,
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier.size(size)
+        )
+        CallCircleGlyphKind.HEADSET -> LineIcon(
+            iconRes = R.drawable.ic_line_headset,
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier.size(size)
+        )
+        CallCircleGlyphKind.END_CALL -> LineIcon(
+            iconRes = R.drawable.ic_line_call_end_filled,
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier.size(size)
+        )
+        CallCircleGlyphKind.SPEAKER -> Canvas(modifier = modifier.size(size)) {
+            val s = this.size.minDimension / 24f
+            val body = Path().apply {
+                moveTo(3.2f * s, 9.2f * s)
+                lineTo(6.6f * s, 9.2f * s)
+                lineTo(11.6f * s, 4.6f * s)
+                quadraticTo(12.6f * s, 3.8f * s, 12.6f * s, 5.1f * s)
+                lineTo(12.6f * s, 18.9f * s)
+                quadraticTo(12.6f * s, 20.2f * s, 11.6f * s, 19.4f * s)
+                lineTo(6.6f * s, 14.8f * s)
+                lineTo(3.2f * s, 14.8f * s)
+                quadraticTo(2.0f * s, 14.8f * s, 2.0f * s, 13.6f * s)
+                lineTo(2.0f * s, 10.4f * s)
+                quadraticTo(2.0f * s, 9.2f * s, 3.2f * s, 9.2f * s)
+                close()
+            }
+            drawPath(body, color = tint)
+
+            val strokeW = 2.0f * s
+            listOf(3.8f, 6.8f, 9.8f).forEach { r ->
+                val radius = r * s
+                val cx = 12.2f * s
+                val cy = 12f * s
+                drawArc(
+                    color = tint,
+                    startAngle = -46f,
+                    sweepAngle = 92f,
+                    useCenter = false,
+                    topLeft = Offset(cx - radius, cy - radius),
+                    size = Size(radius * 2f, radius * 2f),
+                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                )
+            }
+        }
+        CallCircleGlyphKind.VIDEO -> Canvas(modifier = modifier.size(size)) {
+            val s = this.size.minDimension / 24f
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(2.4f * s, 6.4f * s),
+                size = Size(12.6f * s, 11.2f * s),
+                cornerRadius = CornerRadius(2.6f * s, 2.6f * s)
+            )
+            val lens = Path().apply {
+                moveTo(15.8f * s, 10.1f * s)
+                lineTo(20.6f * s, 7.1f * s)
+                quadraticTo(21.6f * s, 6.5f * s, 21.6f * s, 7.7f * s)
+                lineTo(21.6f * s, 16.3f * s)
+                quadraticTo(21.6f * s, 17.5f * s, 20.6f * s, 16.9f * s)
+                lineTo(15.8f * s, 13.9f * s)
+                close()
+            }
+            drawPath(lens, color = tint)
+        }
+        CallCircleGlyphKind.MIC, CallCircleGlyphKind.MIC_OFF -> Canvas(modifier = modifier.size(size)) {
+            val s = this.size.minDimension / 24f
+            val strokeW = 1.9f * s
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(8.8f * s, 3.0f * s),
+                size = Size(6.4f * s, 10.6f * s),
+                cornerRadius = CornerRadius(3.2f * s, 3.2f * s)
+            )
+            drawArc(
+                color = tint,
+                startAngle = 0f,
+                sweepAngle = 180f,
+                useCenter = false,
+                topLeft = Offset(6.0f * s, 6.2f * s),
+                size = Size(12.0f * s, 10.6f * s),
+                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+            )
+            drawLine(
+                color = tint,
+                start = Offset(12.0f * s, 16.8f * s),
+                end = Offset(12.0f * s, 20.5f * s),
+                strokeWidth = strokeW,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = tint,
+                start = Offset(8.4f * s, 20.5f * s),
+                end = Offset(15.6f * s, 20.5f * s),
+                strokeWidth = strokeW,
+                cap = StrokeCap.Round
+            )
+            if (kind == CallCircleGlyphKind.MIC_OFF) {
+                drawLine(
+                    color = tint,
+                    start = Offset(4.2f * s, 4.2f * s),
+                    end = Offset(19.8f * s, 19.8f * s),
+                    strokeWidth = 2.1f * s,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        CallCircleGlyphKind.MORE -> Canvas(modifier = modifier.size(size)) {
+            val s = this.size.minDimension / 24f
+            val r = 1.85f * s
+            listOf(5.5f, 12.0f, 18.5f).forEach { x ->
+                drawCircle(color = tint, radius = r, center = Offset(x * s, 12f * s))
+            }
+        }
+        CallCircleGlyphKind.KEYPAD -> Canvas(modifier = modifier.size(size)) {
+            val s = this.size.minDimension / 24f
+            val r = 2.0f * s
+            val coords = listOf(5.8f, 12.0f, 18.2f)
+            coords.forEach { y ->
+                coords.forEach { x ->
+                    drawCircle(color = tint, radius = r, center = Offset(x * s, y * s))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallControlCircleButton(
+    label: String,
+    glyphKind: CallCircleGlyphKind? = null,
+    @DrawableRes iconRes: Int? = null,
+    buttonSize: Dp,
+    iconSize: Dp,
+    iconLabelGap: Dp,
+    labelSizeSp: androidx.compose.ui.unit.TextUnit,
+    selected: Boolean,
+    enabled: Boolean,
+    palette: CallControlPalette,
+    reducedMotion: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isDestructiveEnd: Boolean = false,
+    overrideFillColor: Color? = null,
+    destructiveTint: Color? = null,
+    semanticContentDescription: String? = null,
+    stateDesc: String? = null
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val focused by interactionSource.collectIsFocusedAsState()
+
+    val defaultFill = remember(palette) {
+        if (palette == CallControlPalette.Default) {
+            ViceColors.SecondarySurface.copy(alpha = 0.88f)
+        } else {
+            lerp(
+                palette.chipBg,
+                palette.inkPrimary,
+                if (palette.isLightPanel) 0.08f else 0.11f
+            ).copy(alpha = 0.86f)
+        }
+    }
+    val selectedFill = remember(palette) {
+        lerp(palette.pillSelectedBg, palette.accentPrimary, 0.10f)
+    }
+
+    val circleFill by animateColorAsState(
+        targetValue = when {
+            isDestructiveEnd -> if (pressed) Color(0xFFC23043) else ViceColors.EndCallRed
+            !enabled -> defaultFill.copy(alpha = 0.42f)
+            overrideFillColor != null -> if (pressed) lerp(overrideFillColor, Color.Black, 0.14f) else overrideFillColor
+            selected && pressed -> lerp(selectedFill, palette.inkPrimary, 0.10f)
+            selected -> selectedFill
+            pressed -> lerp(defaultFill, palette.inkPrimary, 0.15f)
+            else -> defaultFill
+        },
+        animationSpec = tween(if (reducedMotion) 1 else 130),
+        label = "CallCircleFill"
+    )
+    val iconColor by animateColorAsState(
+        targetValue = when {
+            isDestructiveEnd -> Color.White
+            !enabled -> palette.inkPrimary.copy(alpha = 0.34f)
+            overrideFillColor != null -> Color.White
+            selected -> palette.pillSelectedFg
+            destructiveTint != null -> destructiveTint
+            else -> palette.inkPrimary
+        },
+        animationSpec = tween(if (reducedMotion) 1 else 130),
+        label = "CallCircleIcon"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = when {
+            isDestructiveEnd -> palette.inkPrimary
+            !enabled -> palette.inkPrimary.copy(alpha = 0.46f)
+            overrideFillColor != null -> palette.inkPrimary
+            destructiveTint != null -> destructiveTint
+            selected -> palette.inkPrimary
+            else -> palette.inkPrimary.copy(alpha = 0.92f)
+        },
+        animationSpec = tween(if (reducedMotion) 1 else 130),
+        label = "CallCircleLabel"
+    )
+
+    Column(
+        modifier = modifier
+            .tactilePressScale(interactionSource, reducedMotion, pressedScale = 0.93f)
+            .focusable(enabled = enabled, interactionSource = interactionSource)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics {
+                if (semanticContentDescription != null) contentDescription = semanticContentDescription
+                if (stateDesc != null) stateDescription = stateDesc
+            },
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(buttonSize)
+                .clip(CircleShape)
+                .background(circleFill)
+                .then(
+                    if (focused) {
+                        Modifier.border(1.5.dp, palette.accentPrimary, CircleShape)
+                    } else if (palette.isLightPanel && !isDestructiveEnd && !selected) {
+                        Modifier.border(0.5.dp, palette.panelBorder, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (glyphKind != null) {
+                CallCircleGlyph(
+                    kind = glyphKind,
+                    tint = iconColor,
+                    size = iconSize
+                )
+            } else if (iconRes != null) {
+                LineIcon(
+                    iconRes = iconRes,
+                    contentDescription = null,
+                    tint = iconColor,
+                    modifier = Modifier.size(iconSize)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(iconLabelGap))
+        Text(
+            text = label,
+            fontFamily = NeutralSansFamily,
+            fontSize = labelSizeSp,
+            lineHeight = (labelSizeSp.value + 4f).sp,
+            fontWeight = if (selected && !isDestructiveEnd) FontWeight.SemiBold else FontWeight.Normal,
+            letterSpacing = 0.sp,
+            color = labelColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+internal fun CallPrimaryGridMetricsBox(
+    modifier: Modifier = Modifier,
+    content: @Composable (
+        buttonSize: Dp,
+        iconSize: Dp,
+        endIconSize: Dp,
+        sidePadding: Dp,
+        rowSpacing: Dp,
+        iconLabelGap: Dp,
+        labelSizeSp: androidx.compose.ui.unit.TextUnit
+    ) -> Unit
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val w = maxWidth
+        val buttonSize = (w * 0.20f).coerceIn(62.dp, 88.dp)
+        val iconSize = (buttonSize * 0.375f).coerceIn(24.dp, 32.dp)
+        val endIconSize = (buttonSize * 0.44f).coerceIn(28.dp, 36.dp)
+        val sidePadding = w * 0.035f
+        val rowSpacing = if (w < 340.dp) 18.dp else 22.dp
+        val iconLabelGap = 8.dp
+        val fontScale = LocalDensity.current.fontScale
+        val labelSizeSp = if (fontScale > 1.2f || w < 340.dp) 12.5.sp else 14.5.sp
+        content(buttonSize, iconSize, endIconSize, sidePadding, rowSpacing, iconLabelGap, labelSizeSp)
+    }
+}
+
+@Composable
+private fun CallPrimaryRow1(
+    sidePadding: Dp,
+    buttonSize: Dp,
+    iconSize: Dp,
+    iconLabelGap: Dp,
+    labelSizeSp: androidx.compose.ui.unit.TextUnit,
+    palette: CallControlPalette,
+    reducedMotion: Boolean,
+    speakerLabel: String,
+    speakerGlyph: CallCircleGlyphKind,
+    speakerSelected: Boolean,
+    speakerEnabled: Boolean,
+    speakerStateDesc: String?,
+    onSpeakerClick: () -> Unit,
+    videoEnabled: Boolean,
+    videoStateDesc: String?,
+    onVideoClick: () -> Unit,
+    muteLabel: String,
+    muteGlyph: CallCircleGlyphKind,
+    muteSelected: Boolean,
+    muteEnabled: Boolean,
+    muteStateDesc: String?,
+    onMuteClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = sidePadding),
+        verticalAlignment = Alignment.Top
+    ) {
+        CallControlCircleButton(
+            label = speakerLabel,
+            glyphKind = speakerGlyph,
+            buttonSize = buttonSize,
+            iconSize = iconSize,
+            iconLabelGap = iconLabelGap,
+            labelSizeSp = labelSizeSp,
+            selected = speakerSelected,
+            enabled = speakerEnabled,
+            palette = palette,
+            reducedMotion = reducedMotion,
+            stateDesc = speakerStateDesc,
+            onClick = onSpeakerClick,
+            modifier = Modifier.weight(1f).testTag("call_control_speaker")
+        )
+        CallControlCircleButton(
+            label = "Video",
+            glyphKind = CallCircleGlyphKind.VIDEO,
+            buttonSize = buttonSize,
+            iconSize = iconSize,
+            iconLabelGap = iconLabelGap,
+            labelSizeSp = labelSizeSp,
+            selected = false,
+            enabled = videoEnabled,
+            palette = palette,
+            reducedMotion = reducedMotion,
+            stateDesc = videoStateDesc,
+            onClick = onVideoClick,
+            modifier = Modifier.weight(1f).testTag("call_control_video")
+        )
+        CallControlCircleButton(
+            label = muteLabel,
+            glyphKind = muteGlyph,
+            buttonSize = buttonSize,
+            iconSize = iconSize,
+            iconLabelGap = iconLabelGap,
+            labelSizeSp = labelSizeSp,
+            selected = muteSelected,
+            enabled = muteEnabled,
+            palette = palette,
+            reducedMotion = reducedMotion,
+            stateDesc = muteStateDesc,
+            onClick = onMuteClick,
+            modifier = Modifier.weight(1f).testTag("call_control_mute")
+        )
+    }
+}
+
+@Composable
+private fun CallPrimaryRow2(
+    sidePadding: Dp,
+    buttonSize: Dp,
+    iconSize: Dp,
+    endIconSize: Dp,
+    iconLabelGap: Dp,
+    labelSizeSp: androidx.compose.ui.unit.TextUnit,
+    palette: CallControlPalette,
+    reducedMotion: Boolean,
+    moreSelected: Boolean,
+    moreEnabled: Boolean,
+    moreContentDesc: String?,
+    moreStateDesc: String?,
+    onMoreClick: () -> Unit,
+    endLabel: String,
+    endContentDesc: String?,
+    onEndClick: () -> Unit,
+    keypadSelected: Boolean,
+    keypadEnabled: Boolean,
+    keypadContentDesc: String?,
+    keypadStateDesc: String?,
+    onKeypadClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = sidePadding),
+        verticalAlignment = Alignment.Top
+    ) {
+        CallControlCircleButton(
+            label = "More",
+            glyphKind = CallCircleGlyphKind.MORE,
+            buttonSize = buttonSize,
+            iconSize = iconSize,
+            iconLabelGap = iconLabelGap,
+            labelSizeSp = labelSizeSp,
+            selected = moreSelected,
+            enabled = moreEnabled,
+            palette = palette,
+            reducedMotion = reducedMotion,
+            semanticContentDescription = moreContentDesc,
+            stateDesc = moreStateDesc,
+            onClick = onMoreClick,
+            modifier = Modifier.weight(1f).testTag("call_control_more")
+        )
+        CallControlCircleButton(
+            label = endLabel,
+            glyphKind = CallCircleGlyphKind.END_CALL,
+            buttonSize = buttonSize,
+            iconSize = endIconSize,
+            iconLabelGap = iconLabelGap,
+            labelSizeSp = labelSizeSp,
+            selected = false,
+            enabled = true,
+            isDestructiveEnd = true,
+            palette = palette,
+            reducedMotion = reducedMotion,
+            semanticContentDescription = endContentDesc,
+            onClick = onEndClick,
+            modifier = Modifier.weight(1f).testTag("call_control_end")
+        )
+        CallControlCircleButton(
+            label = "Keypad",
+            glyphKind = CallCircleGlyphKind.KEYPAD,
+            buttonSize = buttonSize,
+            iconSize = iconSize,
+            iconLabelGap = iconLabelGap,
+            labelSizeSp = labelSizeSp,
+            selected = keypadSelected,
+            enabled = keypadEnabled,
+            palette = palette,
+            reducedMotion = reducedMotion,
+            semanticContentDescription = keypadContentDesc,
+            stateDesc = keypadStateDesc,
+            onClick = onKeypadClick,
+            modifier = Modifier.weight(1f).testTag("call_control_keypad")
+        )
+    }
+}
+
+@Composable
+internal fun CallPreviewControlGrid(
+    palette: CallControlPalette = CallControlPalette.Default,
+    modifier: Modifier = Modifier
+) {
+    CallPrimaryGridMetricsBox(
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(bottom = 26.dp)
+    ) { buttonSize, iconSize, endIconSize, sidePadding, rowSpacing, iconLabelGap, labelSizeSp ->
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(rowSpacing)
+        ) {
+            CallPrimaryRow1(
+                sidePadding = sidePadding,
+                buttonSize = buttonSize,
+                iconSize = iconSize,
+                iconLabelGap = iconLabelGap,
+                labelSizeSp = labelSizeSp,
+                palette = palette,
+                reducedMotion = true,
+                speakerLabel = "Speaker",
+                speakerGlyph = CallCircleGlyphKind.SPEAKER,
+                speakerSelected = false,
+                speakerEnabled = true,
+                speakerStateDesc = null,
+                onSpeakerClick = {},
+                videoEnabled = false,
+                videoStateDesc = null,
+                onVideoClick = {},
+                muteLabel = "Mute",
+                muteGlyph = CallCircleGlyphKind.MIC_OFF,
+                muteSelected = false,
+                muteEnabled = true,
+                muteStateDesc = null,
+                onMuteClick = {}
+            )
+            CallPrimaryRow2(
+                sidePadding = sidePadding,
+                buttonSize = buttonSize,
+                iconSize = iconSize,
+                endIconSize = endIconSize,
+                iconLabelGap = iconLabelGap,
+                labelSizeSp = labelSizeSp,
+                palette = palette,
+                reducedMotion = true,
+                moreSelected = false,
+                moreEnabled = true,
+                moreContentDesc = null,
+                moreStateDesc = null,
+                onMoreClick = {},
+                endLabel = "End",
+                endContentDesc = null,
+                onEndClick = {},
+                keypadSelected = false,
+                keypadEnabled = true,
+                keypadContentDesc = null,
+                keypadStateDesc = null,
+                onKeypadClick = {}
+            )
+        }
+    }
+}
+
 @Suppress("UNUSED_PARAMETER")
 @Composable
 private fun ActiveCallControlPanel(
@@ -1854,6 +2472,7 @@ private fun ActiveCallControlPanel(
     pendingOperations: Map<String, PendingOperation> = emptyMap(),
     roundedCorners: Boolean,
     isLightSurface: Boolean = false,
+    hasPosterBackdrop: Boolean = false,
     palette: CallControlPalette = CallControlPalette.Default,
     reducedMotion: Boolean,
     hapticEnabled: Boolean,
@@ -1893,295 +2512,303 @@ private fun ActiveCallControlPanel(
         audioRoute == AudioRoute.HEADSET -> "Headset"
         else -> "Speaker"
     }
-    val speakerIconRes = when (audioRoute) {
-        AudioRoute.BLUETOOTH -> R.drawable.ic_line_bluetooth
-        AudioRoute.HEADSET -> R.drawable.ic_line_headset
-        else -> R.drawable.ic_line_speaker
+    val speakerGlyph = when (audioRoute) {
+        AudioRoute.BLUETOOTH -> CallCircleGlyphKind.BLUETOOTH
+        AudioRoute.HEADSET -> CallCircleGlyphKind.HEADSET
+        else -> CallCircleGlyphKind.SPEAKER
     }
     val speakerSelected = audioRoute != AudioRoute.EARPIECE
     val canSwitchAudio = !isDisconnecting && (availableAudioRoutes.size > 1 || availableEndpoints.size > 1)
     val canToggleMute = !isDisconnecting && (call.capabilities.canMute || isConnectedOrHeld || call.state.isDialingOrConnecting)
     val canToggleHold = !isDisconnecting && isConnectedOrHeld && (isOnHold || call.capabilities.canHold || call.capabilities.canSupportHold)
+    val canVideoCall = !isDisconnecting && isConnectedOrHeld && call.capabilities.supportsVideo
     val inkPrimary = palette.inkPrimary
     val inkSecondary = palette.inkSecondary
-    val endCallGradient = remember {
-        Brush.horizontalGradient(
-            listOf(Color(0xFFD6324B), Color(0xFFEC4A63))
-        )
-    }
+    val endDesc = stringResource(R.string.action_end_call)
 
-    // Horizon Controls: edge-to-edge poster-harmonized backdrop with unboxed utilities, zero outer frames
-    Column(
+    CallPrimaryGridMetricsBox(
         modifier = Modifier
             .fillMaxWidth()
-            .horizonScrimBackdrop(palette.panelBg)
+            .then(if (hasPosterBackdrop) Modifier.horizonScrimBackdrop(palette.panelBg) else Modifier)
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
-            .padding(top = 12.dp, bottom = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Multi-call / Held / Waiting Switcher + Conference Bar (unboxed Horizon strip)
-        if ((secondaryCall != null || hasMultipleCalls) && panelMode != CallPanelMode.KEYPAD) {
-            if (secondaryCall != null) {
-                val secStatusColor = when (secondaryCall.state) {
-                    CallState.ON_HOLD -> palette.holdAccent
-                    CallState.ACTIVE -> ViceColors.AnswerCallGreen
-                    else -> ViceColors.SunsetPeach
-                }
-                val secStatus = when (secondaryCall.state) {
-                    CallState.ON_HOLD -> "On hold"
-                    CallState.ACTIVE -> "Active"
-                    CallState.DIALING, CallState.CONNECTING -> "Calling"
-                    else -> secondaryCall.state.name.lowercase().replaceFirstChar { it.uppercase() }
-                }
-                Row(
+    ) { buttonSize, iconSize, endIconSize, sidePadding, rowSpacing, iconLabelGap, labelSizeSp ->
+        val bottomPad = if (buttonSize < 70.dp) 18.dp else 28.dp
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = bottomPad),
+            verticalArrangement = Arrangement.spacedBy(rowSpacing)
+        ) {
+            // Multi-call / Held / Waiting Switcher + Conference Bar (shown only when >1 call or conference)
+            if ((secondaryCall != null || hasMultipleCalls || call.conferenceParticipants.isNotEmpty()) && panelMode != CallPanelMode.KEYPAD) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .then(
-                            if (call.capabilities.canSwap && !isDisconnecting) {
-                                Modifier.clickable(role = Role.Button, onClick = onSwapCalls)
-                            } else Modifier
-                        )
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = sidePadding),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (secondaryCall != null) {
+                        val secStatusColor = when (secondaryCall.state) {
+                            CallState.ON_HOLD -> palette.holdAccent
+                            CallState.ACTIVE -> ViceColors.AnswerCallGreen
+                            else -> ViceColors.SunsetPeach
+                        }
+                        val secStatus = when (secondaryCall.state) {
+                            CallState.ON_HOLD -> "On hold"
+                            CallState.ACTIVE -> "Active"
+                            CallState.DIALING, CallState.CONNECTING -> "Calling"
+                            else -> secondaryCall.state.name.lowercase().replaceFirstChar { it.uppercase() }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .then(
+                                    if (call.capabilities.canSwap && !isDisconnecting) {
+                                        Modifier.clickable(role = Role.Button, onClick = onSwapCalls)
+                                    } else Modifier
+                                )
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(secStatusColor)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "$secStatus · ${secondaryCall.displayName.ifBlank { secondaryCall.number }}",
+                                    fontFamily = NeutralSansFamily,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (call.capabilities.canSwap) {
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = "Switch",
+                                    fontFamily = NeutralSansFamily,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.accentPrimary
+                                )
+                            }
+                        }
+                    }
+                    if (hasMultipleCalls && (call.capabilities.canSwap || call.capabilities.canMerge)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (call.capabilities.canSwap) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                        .clickable(enabled = !isDisconnecting, role = Role.Button, onClick = onSwapCalls),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    LineIcon(R.drawable.ic_line_call_swap, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Swap calls", fontFamily = NeutralSansFamily, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = inkPrimary)
+                                }
+                            }
+                            if (call.capabilities.canMerge) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                        .clickable(enabled = !isDisconnecting, role = Role.Button, onClick = onMergeCalls),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    LineIcon(R.drawable.ic_line_call_merge, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Merge", fontFamily = NeutralSansFamily, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = inkPrimary)
+                                }
+                            }
+                        }
+                    }
+                    if (call.conferenceParticipants.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .clickable(enabled = !isDisconnecting, role = Role.Button, onClick = onManageConference)
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LineIcon(R.drawable.ic_line_person, contentDescription = null, tint = palette.accentPrimary, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(7.dp))
+                            Text(
+                                text = "Manage conference (${call.conferenceParticipants.size})",
+                                fontFamily = NeutralSansFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = inkPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (panelMode == CallPanelMode.KEYPAD) {
+                // In-Call Circular DTMF Keypad anchored cleanly above Row 2 (End stays at identical bounds)
+                val dtmfScroll = rememberScrollState()
+                LaunchedEffect(dtmfDigits) {
+                    if (dtmfDigits.isNotEmpty()) dtmfScroll.scrollTo(dtmfScroll.maxValue)
+                }
+                val dtmfKeySize = (buttonSize * 0.80f).coerceIn(52.dp, 68.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = sidePadding)
+                        .heightIn(max = 328.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(secStatusColor)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "$secStatus · ${secondaryCall.displayName.ifBlank { secondaryCall.number }}",
-                            fontFamily = NeutralSansFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = inkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (call.capabilities.canSwap) {
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "Switch",
-                            fontFamily = NeutralSansFamily,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.accentPrimary
-                        )
-                    }
-                }
-            }
-            if (hasMultipleCalls && (call.capabilities.canSwap || call.capabilities.canMerge)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (call.capabilities.canSwap) {
-                        Row(
-                            modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .clickable(enabled = !isDisconnecting, role = Role.Button, onClick = onSwapCalls),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+                                .horizontalScroll(dtmfScroll)
+                                .testTag("in_call_dtmf_display"),
+                            contentAlignment = Alignment.CenterStart
                         ) {
-                            LineIcon(R.drawable.ic_line_call_swap, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Swap calls", fontFamily = NeutralSansFamily, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = inkPrimary)
+                            Text(
+                                text = dtmfDigits.ifBlank { "Keypad" },
+                                style = androidx.compose.ui.text.TextStyle(
+                                    fontFamily = if (dtmfDigits.isBlank()) NeutralSansFamily else EditorialSerifFamily,
+                                    fontSize = 20.sp,
+                                    lineHeight = 24.sp,
+                                    fontFeatureSettings = "tnum",
+                                    platformStyle = AuraPlatformTextStyle
+                                ),
+                                color = if (dtmfDigits.isBlank()) inkSecondary else inkPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        TextButton(onClick = onToggleKeypad) {
+                            Text("Hide", fontFamily = NeutralSansFamily, color = palette.accentPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     }
-                    if (call.capabilities.canMerge) {
+
+                    DIALPAD_KEYS.forEach { row ->
                         Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .clickable(enabled = !isDisconnecting, role = Role.Button, onClick = onMergeCalls),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
-                            LineIcon(R.drawable.ic_line_call_merge, contentDescription = null, tint = inkPrimary, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Merge", fontFamily = NeutralSansFamily, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = inkPrimary)
-                        }
-                    }
-                }
-            }
-        }
-        if (call.conferenceParticipants.isNotEmpty() && panelMode != CallPanelMode.KEYPAD) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable(enabled = !isDisconnecting, role = Role.Button, onClick = onManageConference)
-                    .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LineIcon(R.drawable.ic_line_person, contentDescription = null, tint = palette.accentPrimary, modifier = Modifier.size(17.dp))
-                Spacer(modifier = Modifier.width(7.dp))
-                Text(
-                    text = "Manage conference (${call.conferenceParticipants.size})",
-                    fontFamily = NeutralSansFamily,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = inkPrimary
-                )
-            }
-        }
-        if ((secondaryCall != null || hasMultipleCalls || call.conferenceParticipants.isNotEmpty()) && panelMode != CallPanelMode.KEYPAD) {
-            HorizonDivider(color = inkPrimary)
-        }
-
-        if (panelMode == CallPanelMode.KEYPAD) {
-            // In-Call Horizon DTMF Keypad (open typographic numerals with soft press feedback, 0dp shift)
-            val dtmfScroll = rememberScrollState()
-            LaunchedEffect(dtmfDigits) {
-                if (dtmfDigits.isNotEmpty()) dtmfScroll.scrollTo(dtmfScroll.maxValue)
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 312.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(34.dp)
-                        .padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(dtmfScroll)
-                            .testTag("in_call_dtmf_display"),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Text(
-                            text = dtmfDigits.ifBlank { "Keypad" },
-                            style = androidx.compose.ui.text.TextStyle(
-                                fontFamily = if (dtmfDigits.isBlank()) NeutralSansFamily else EditorialSerifFamily,
-                                fontSize = 20.sp,
-                                lineHeight = 24.sp,
-                                fontFeatureSettings = "tnum",
-                                platformStyle = AuraPlatformTextStyle
-                            ),
-                            color = if (dtmfDigits.isBlank()) inkSecondary else inkPrimary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    TextButton(onClick = onToggleKeypad) {
-                        Text("Hide", fontFamily = NeutralSansFamily, color = palette.accentPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-                HorizonDivider(color = inkPrimary, modifier = Modifier.padding(bottom = 4.dp))
-
-                DIALPAD_KEYS.forEach { row ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        row.forEach { key ->
-                            val desc = if (key.letters.isNotBlank()) "${key.digit}, ${key.letters}" else "${key.digit}"
-                            val dtmfTag = when (key.digit) {
-                                '*' -> "in_call_dtmf_star"
-                                '#' -> "in_call_dtmf_hash"
-                                else -> "in_call_dtmf_${key.digit}"
-                            }
-                            val keyInteraction = remember { MutableInteractionSource() }
-                            val keyPressed by keyInteraction.collectIsPressedAsState()
-                            val keyBg by animateColorAsState(
-                                targetValue = if (keyPressed) palette.chipSelectedBg else palette.chipBg.copy(alpha = 0.72f),
-                                animationSpec = tween(durationMillis = if (reducedMotion) 1 else 90),
-                                label = "DtmfHorizonPress"
-                            )
-                            val keyScale by animateFloatAsState(
-                                targetValue = if (keyPressed && !reducedMotion) 0.94f else 1f,
-                                animationSpec = tween(durationMillis = if (reducedMotion) 1 else 80),
-                                label = "DtmfHorizonScale"
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .testTag(dtmfTag)
-                                    .graphicsLayer {
-                                        scaleX = keyScale
-                                        scaleY = keyScale
-                                    }
-                                    .clip(CircleShape)
-                                    .background(keyBg)
-                                    .border(0.75.dp, inkPrimary.copy(alpha = 0.14f), CircleShape)
-                                    .pointerInput(key.digit, call.id, call.state) {
-                                        detectTapGestures(
-                                            onPress = {
-                                                if (!call.state.isActive) return@detectTapGestures
-                                                if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                val press = androidx.compose.foundation.interaction.PressInteraction.Press(it)
-                                                keyInteraction.tryEmit(press)
-                                                onDtmfPress(key.digit)
-                                                try {
-                                                    tryAwaitRelease()
-                                                } finally {
-                                                    keyInteraction.tryEmit(androidx.compose.foundation.interaction.PressInteraction.Release(press))
+                            row.forEach { key ->
+                                val desc = if (key.letters.isNotBlank()) "${key.digit}, ${key.letters}" else "${key.digit}"
+                                val dtmfTag = when (key.digit) {
+                                    '*' -> "in_call_dtmf_star"
+                                    '#' -> "in_call_dtmf_hash"
+                                    else -> "in_call_dtmf_${key.digit}"
+                                }
+                                val keyInteraction = remember { MutableInteractionSource() }
+                                val keyPressed by keyInteraction.collectIsPressedAsState()
+                                val defaultKeyBg = if (palette == CallControlPalette.Default) {
+                                    ViceColors.SecondarySurface.copy(alpha = 0.88f)
+                                } else {
+                                    palette.chipBg.copy(alpha = 0.84f)
+                                }
+                                val keyBg by animateColorAsState(
+                                    targetValue = if (keyPressed) lerp(defaultKeyBg, inkPrimary, 0.16f) else defaultKeyBg,
+                                    animationSpec = tween(durationMillis = if (reducedMotion) 1 else 90),
+                                    label = "DtmfCirclePress"
+                                )
+                                val keyScale by animateFloatAsState(
+                                    targetValue = if (keyPressed && !reducedMotion) 0.94f else 1f,
+                                    animationSpec = tween(durationMillis = if (reducedMotion) 1 else 80),
+                                    label = "DtmfCircleScale"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(dtmfKeySize)
+                                        .testTag(dtmfTag)
+                                        .graphicsLayer {
+                                            scaleX = keyScale
+                                            scaleY = keyScale
+                                        }
+                                        .clip(CircleShape)
+                                        .background(keyBg)
+                                        .pointerInput(key.digit, call.id, call.state) {
+                                            detectTapGestures(
+                                                onPress = {
+                                                    if (!call.state.isActive) return@detectTapGestures
+                                                    if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    val press = androidx.compose.foundation.interaction.PressInteraction.Press(it)
+                                                    keyInteraction.tryEmit(press)
+                                                    onDtmfPress(key.digit)
+                                                    try {
+                                                        tryAwaitRelease()
+                                                    } finally {
+                                                        keyInteraction.tryEmit(androidx.compose.foundation.interaction.PressInteraction.Release(press))
+                                                        onDtmfRelease(key.digit)
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        .semantics {
+                                            contentDescription = desc
+                                            role = Role.Button
+                                            onClick {
+                                                if (call.state.isActive) {
+                                                    onDtmfPress(key.digit)
                                                     onDtmfRelease(key.digit)
                                                 }
+                                                true
                                             }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = key.digit.toString(),
+                                            style = androidx.compose.ui.text.TextStyle(
+                                                fontFamily = EditorialSerifFamily,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 24.sp,
+                                                lineHeight = 26.sp,
+                                                fontFeatureSettings = "tnum",
+                                                platformStyle = AuraPlatformTextStyle
+                                            ),
+                                            color = inkPrimary,
+                                            maxLines = 1
                                         )
-                                    }
-                                    .semantics {
-                                        contentDescription = desc
-                                        role = Role.Button
-                                        onClick {
-                                            if (call.state.isActive) {
-                                                onDtmfPress(key.digit)
-                                                onDtmfRelease(key.digit)
+                                        Box(modifier = Modifier.height(11.dp), contentAlignment = Alignment.Center) {
+                                            if (key.letters.isNotBlank()) {
+                                                Text(
+                                                    text = key.letters,
+                                                    fontFamily = NeutralSansFamily,
+                                                    fontSize = 9.sp,
+                                                    lineHeight = 11.sp,
+                                                    letterSpacing = 0.8.sp,
+                                                    color = inkSecondary,
+                                                    maxLines = 1
+                                                )
                                             }
-                                            true
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = key.digit.toString(),
-                                        style = androidx.compose.ui.text.TextStyle(
-                                            fontFamily = EditorialSerifFamily,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 24.sp,
-                                            lineHeight = 26.sp,
-                                            fontFeatureSettings = "tnum",
-                                            platformStyle = AuraPlatformTextStyle
-                                        ),
-                                        color = inkPrimary,
-                                        maxLines = 1
-                                    )
-                                    Box(modifier = Modifier.height(11.dp), contentAlignment = Alignment.Center) {
-                                        if (key.letters.isNotBlank()) {
-                                            Text(
-                                                text = key.letters,
-                                                fontFamily = NeutralSansFamily,
-                                                fontSize = 9.sp,
-                                                lineHeight = 11.sp,
-                                                letterSpacing = 0.8.sp,
-                                                color = inkSecondary,
-                                                maxLines = 1
-                                            )
                                         }
                                     }
                                 }
@@ -2189,431 +2816,183 @@ private fun ActiveCallControlPanel(
                         }
                     }
                 }
-            }
-        } else {
-            // Primary Horizon Row: Speaker — Mute — Hold — Add call (unboxed icons & crisp labels)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                HorizonControlItem(
-                    iconRes = speakerIconRes,
-                    label = speakerLabel,
-                    selected = speakerSelected,
-                    enabled = canSwitchAudio,
-                    palette = palette,
-                    accentTint = if (audioRoute == AudioRoute.BLUETOOTH) palette.bluetoothAccent else palette.speakerAccent,
-                    stateDesc = audioRoute.displayName,
-                    onClick = onSpeakerClick,
-                    modifier = Modifier.weight(1f).testTag("call_control_speaker")
-                )
-                HorizonControlItem(
-                    iconRes = if (isMuted) R.drawable.ic_line_mic_off else R.drawable.ic_line_mic,
-                    label = if (isMutePending) "Updating…" else if (isMuted) "Unmute" else "Mute",
-                    selected = isMuted,
-                    enabled = canToggleMute,
-                    palette = palette,
-                    accentTint = palette.muteAccent,
-                    stateDesc = if (isMuted) "Muted" else "Unmuted",
-                    onClick = onMuteToggle,
-                    modifier = Modifier.weight(1f).testTag("call_control_mute")
-                )
-                HorizonControlItem(
-                    iconRes = if (isOnHold) R.drawable.ic_line_resume else R.drawable.ic_line_hold,
-                    label = when {
-                        isHoldPending && isOnHold -> "Resuming…"
-                        isHoldPending -> "Holding…"
-                        isOnHold -> "Resume"
-                        else -> "Hold"
+            } else {
+                // Secondary "More" Controls Drawer (expands upwards above Row 1 so all 6 primary buttons never move)
+                AnimatedVisibility(
+                    visible = panelMode == CallPanelMode.EXPANDED,
+                    enter = if (reducedMotion) fadeIn(tween(1)) else {
+                        fadeIn(tween(170)) + expandVertically(animationSpec = tween(210, easing = FastOutSlowInEasing))
                     },
-                    selected = isOnHold,
-                    enabled = canToggleHold,
-                    palette = palette,
-                    accentTint = palette.holdAccent,
-                    stateDesc = if (isOnHold) "On hold" else "Active",
-                    onClick = onHoldToggle,
-                    modifier = Modifier.weight(1f).testTag("call_control_hold")
-                )
-                HorizonControlItem(
-                    iconRes = R.drawable.ic_line_add,
-                    label = "Add call",
-                    selected = false,
-                    enabled = !isDisconnecting && isConnectedOrHeld,
-                    palette = palette,
-                    onClick = onAddCall,
-                    modifier = Modifier.weight(1f).testTag("call_control_add")
-                )
-            }
-
-            // R03 More Call Controls Card: grouped rounded glass surface preserving existing control contracts
-            AnimatedVisibility(
-                visible = panelMode == CallPanelMode.EXPANDED,
-                enter = if (reducedMotion) fadeIn(tween(1)) else {
-                    fadeIn(tween(190)) + expandVertically(animationSpec = tween(230, easing = FastOutSlowInEasing))
-                },
-                exit = if (reducedMotion) fadeOut(tween(1)) else {
-                    fadeOut(tween(140)) + shrinkVertically(animationSpec = tween(190, easing = FastOutSlowInEasing))
-                }
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(palette.chipBg.copy(alpha = 0.85f))
-                        .border(0.75.dp, inkPrimary.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    exit = if (reducedMotion) fadeOut(tween(1)) else {
+                        fadeOut(tween(130)) + shrinkVertically(animationSpec = tween(170, easing = FastOutSlowInEasing))
+                    }
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        HorizonControlItem(
-                            iconRes = R.drawable.ic_line_person,
-                            label = "Contact",
-                            selected = false,
-                            enabled = call.number.isNotBlank(),
-                            palette = palette,
-                            compact = true,
-                            onClick = onOpenContact,
-                            modifier = Modifier.weight(1f)
-                        )
-                        HorizonControlItem(
-                            iconRes = R.drawable.ic_line_video,
-                            label = "Video call",
-                            selected = false,
-                            enabled = call.capabilities.supportsVideo && isConnectedOrHeld,
-                            palette = palette,
-                            compact = true,
-                            onClick = onVideoCall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        HorizonControlItem(
-                            iconRes = R.drawable.ic_line_note,
-                            label = "Note",
-                            selected = false,
-                            enabled = call.number.isNotBlank(),
-                            palette = palette,
-                            compact = true,
-                            onClick = onOpenNote,
-                            modifier = Modifier.weight(1f)
-                        )
+                    val moreButtonSize = (buttonSize * 0.72f).coerceIn(48.dp, 62.dp)
+                    val moreIconSize = (moreButtonSize * 0.40f).coerceIn(20.dp, 26.dp)
+                    val moreSurface = if (palette == CallControlPalette.Default) {
+                        ViceColors.PrimarySurface.copy(alpha = 0.94f)
+                    } else {
+                        palette.panelBg.copy(alpha = 0.94f)
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        HorizonControlItem(
-                            iconRes = R.drawable.ic_line_record,
-                            label = "Record",
-                            selected = false,
-                            enabled = false,
-                            palette = palette,
-                            compact = true,
-                            stateDesc = "Blocked by Android OS audio capture restriction",
-                            onClick = {},
-                            modifier = Modifier.weight(1f)
-                        )
-                        HorizonControlItem(
-                            iconRes = R.drawable.ic_line_block,
-                            label = "Block",
-                            selected = false,
-                            enabled = call.number.isNotBlank(),
-                            palette = palette,
-                            accentTint = ViceColors.EndCallRed,
-                            forceAccentIcon = true,
-                            compact = true,
-                            onClick = onOpenBlock,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Text(
-                        text = "Call Recording, Live Translation & Hold Assist require privileged Android system audio permissions not available to user-installed dialers.",
-                        fontFamily = NeutralSansFamily,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        color = inkSecondary,
-                        textAlign = TextAlign.Center,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
+                            .padding(horizontal = sidePadding)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(moreSurface)
+                            .padding(horizontal = 8.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            CallControlCircleButton(
+                                label = when {
+                                    isHoldPending && isOnHold -> "Resuming…"
+                                    isHoldPending -> "Holding…"
+                                    isOnHold -> "Resume"
+                                    else -> "Hold"
+                                },
+                                iconRes = if (isOnHold) R.drawable.ic_line_resume else R.drawable.ic_line_hold,
+                                buttonSize = moreButtonSize,
+                                iconSize = moreIconSize,
+                                iconLabelGap = 6.dp,
+                                labelSizeSp = 12.5.sp,
+                                selected = isOnHold,
+                                enabled = canToggleHold,
+                                palette = palette,
+                                reducedMotion = reducedMotion,
+                                stateDesc = if (isOnHold) "On hold" else "Active",
+                                onClick = onHoldToggle,
+                                modifier = Modifier.weight(1f).testTag("call_control_hold")
+                            )
+                            CallControlCircleButton(
+                                label = "Add call",
+                                iconRes = R.drawable.ic_line_add,
+                                buttonSize = moreButtonSize,
+                                iconSize = moreIconSize,
+                                iconLabelGap = 6.dp,
+                                labelSizeSp = 12.5.sp,
+                                selected = false,
+                                enabled = !isDisconnecting && isConnectedOrHeld,
+                                palette = palette,
+                                reducedMotion = reducedMotion,
+                                onClick = onAddCall,
+                                modifier = Modifier.weight(1f).testTag("call_control_add")
+                            )
+                            CallControlCircleButton(
+                                label = "Contact",
+                                iconRes = R.drawable.ic_line_person,
+                                buttonSize = moreButtonSize,
+                                iconSize = moreIconSize,
+                                iconLabelGap = 6.dp,
+                                labelSizeSp = 12.5.sp,
+                                selected = false,
+                                enabled = call.number.isNotBlank(),
+                                palette = palette,
+                                reducedMotion = reducedMotion,
+                                onClick = onOpenContact,
+                                modifier = Modifier.weight(1f).testTag("call_control_contact")
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = moreButtonSize * 0.45f),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            CallControlCircleButton(
+                                label = "Note",
+                                iconRes = R.drawable.ic_line_note,
+                                buttonSize = moreButtonSize,
+                                iconSize = moreIconSize,
+                                iconLabelGap = 6.dp,
+                                labelSizeSp = 12.5.sp,
+                                selected = false,
+                                enabled = call.number.isNotBlank(),
+                                palette = palette,
+                                reducedMotion = reducedMotion,
+                                onClick = onOpenNote,
+                                modifier = Modifier.weight(1f).testTag("call_control_note")
+                            )
+                            CallControlCircleButton(
+                                label = "Block",
+                                iconRes = R.drawable.ic_line_block,
+                                buttonSize = moreButtonSize,
+                                iconSize = moreIconSize,
+                                iconLabelGap = 6.dp,
+                                labelSizeSp = 12.5.sp,
+                                selected = false,
+                                enabled = call.number.isNotBlank(),
+                                destructiveTint = ViceColors.EndCallRed,
+                                palette = palette,
+                                reducedMotion = reducedMotion,
+                                onClick = onOpenBlock,
+                                modifier = Modifier.weight(1f).testTag("call_control_block")
+                            )
+                        }
+                    }
                 }
-            }
-        }
 
-        // Bottom Signature Communication Row: Unboxed Keypad — Proportioned Crimson End call — Unboxed More
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+                // Row 1: Speaker — Video — Mute (exact 3-column iOS arrangement)
+                CallPrimaryRow1(
+                    sidePadding = sidePadding,
+                    buttonSize = buttonSize,
+                    iconSize = iconSize,
+                    iconLabelGap = iconLabelGap,
+                    labelSizeSp = labelSizeSp,
+                    palette = palette,
+                    reducedMotion = reducedMotion,
+                    speakerLabel = speakerLabel,
+                    speakerGlyph = speakerGlyph,
+                    speakerSelected = speakerSelected,
+                    speakerEnabled = canSwitchAudio,
+                    speakerStateDesc = audioRoute.displayName,
+                    onSpeakerClick = onSpeakerClick,
+                    videoEnabled = canVideoCall,
+                    videoStateDesc = if (canVideoCall) "Available" else "Unavailable",
+                    onVideoClick = onVideoCall,
+                    muteLabel = if (isMutePending) "Updating…" else if (isMuted) "Unmute" else "Mute",
+                    muteGlyph = if (isMuted) CallCircleGlyphKind.MIC_OFF else CallCircleGlyphKind.MIC,
+                    muteSelected = isMuted,
+                    muteEnabled = canToggleMute,
+                    muteStateDesc = if (isMuted) "Muted" else "Unmuted",
+                    onMuteClick = onMuteToggle
+                )
+            }
+
+            // Row 2: More — End — Keypad (permanently anchored in bottom row)
+            val expanded = panelMode == CallPanelMode.EXPANDED
             val keypadActive = panelMode == CallPanelMode.KEYPAD
             val keypadEnabled = call.state.isActive
-            val keypadInteraction = remember { MutableInteractionSource() }
-            val keypadTint by animateColorAsState(
-                targetValue = when {
-                    keypadActive -> palette.accentPrimary
-                    keypadEnabled -> inkPrimary
-                    else -> palette.inkDisabled
+            CallPrimaryRow2(
+                sidePadding = sidePadding,
+                buttonSize = buttonSize,
+                iconSize = iconSize,
+                endIconSize = endIconSize,
+                iconLabelGap = iconLabelGap,
+                labelSizeSp = labelSizeSp,
+                palette = palette,
+                reducedMotion = reducedMotion,
+                moreSelected = expanded,
+                moreEnabled = !isDisconnecting && !keypadActive,
+                moreContentDesc = if (expanded) "Collapse call controls" else "More call controls",
+                moreStateDesc = if (expanded) "Expanded" else null,
+                onMoreClick = onToggleExpand,
+                endLabel = if (isDisconnectPending || isDisconnecting) "Ending…" else "End",
+                endContentDesc = endDesc,
+                onEndClick = {
+                    if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onEndCall()
                 },
-                animationSpec = tween(if (reducedMotion) 1 else 160),
-                label = "HorizonKeypadTint"
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 52.dp)
-                    .tactilePressScale(keypadInteraction, reducedMotion, pressedScale = 0.92f)
-                    .clickable(
-                        enabled = keypadEnabled,
-                        interactionSource = keypadInteraction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onToggleKeypad
-                    )
-                    .semantics {
-                        contentDescription = "Keypad"
-                        if (keypadActive) stateDescription = "Selected"
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                DotGridKeypadIcon(
-                    color = keypadTint,
-                    size = 20.dp
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Keypad",
-                    fontFamily = NeutralSansFamily,
-                    fontSize = 11.sp,
-                    fontWeight = if (keypadActive) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (keypadActive) palette.accentPrimary else if (keypadEnabled) inkSecondary else palette.inkDisabled,
-                    maxLines = 1
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Box(
-                    modifier = Modifier
-                        .width(14.dp)
-                        .height(2.dp)
-                        .clip(CircleShape)
-                        .background(if (keypadActive) palette.accentPrimary else Color.Transparent)
-                )
-            }
-
-            // Signature End Call pill: proportioned focal reach (not an oversized slab)
-            val endDesc = stringResource(R.string.action_end_call)
-            val endInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .width(164.dp)
-                    .height(50.dp)
-                    .tactilePressScale(endInteraction, reducedMotion, pressedScale = 0.95f)
-                    .clip(CircleShape)
-                    .background(endCallGradient)
-                    .clickable(
-                        interactionSource = endInteraction,
-                        indication = null,
-                        onClick = {
-                            if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onEndCall()
-                        }
-                    )
-                    .semantics {
-                        contentDescription = endDesc
-                        role = Role.Button
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    LineIcon(
-                        iconRes = R.drawable.ic_line_call_end_filled,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isDisconnectPending || isDisconnecting) "Ending…" else "End call",
-                        fontFamily = NeutralSansFamily,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.15.sp,
-                        color = Color.White,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            val expanded = panelMode == CallPanelMode.EXPANDED
-            val moreTint by animateColorAsState(
-                targetValue = if (expanded) palette.accentPrimary else inkPrimary,
-                animationSpec = tween(if (reducedMotion) 1 else 160),
-                label = "HorizonMoreTint"
-            )
-            val moreInteraction = remember { MutableInteractionSource() }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 52.dp)
-                    .tactilePressScale(moreInteraction, reducedMotion, pressedScale = 0.92f)
-                    .clickable(
-                        interactionSource = moreInteraction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onToggleExpand
-                    )
-                    .semantics {
-                        contentDescription = if (expanded) "Collapse call controls" else "More call controls"
-                        if (expanded) stateDescription = "Expanded"
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                LineIcon(
-                    iconRes = if (expanded) R.drawable.ic_line_close else R.drawable.ic_line_more_horiz,
-                    contentDescription = null,
-                    tint = moreTint,
-                    modifier = Modifier.size(21.dp)
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (expanded) "Less" else "More",
-                    fontFamily = NeutralSansFamily,
-                    fontSize = 11.sp,
-                    fontWeight = if (expanded) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (expanded) palette.accentPrimary else inkSecondary,
-                    maxLines = 1
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Box(
-                    modifier = Modifier
-                        .width(14.dp)
-                        .height(2.dp)
-                        .clip(CircleShape)
-                        .background(if (expanded) palette.accentPrimary else Color.Transparent)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HorizonControlItem(
-    @DrawableRes iconRes: Int,
-    label: String,
-    selected: Boolean,
-    enabled: Boolean,
-    palette: CallControlPalette,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    accentTint: Color = palette.accentPrimary,
-    forceAccentIcon: Boolean = false,
-    quiet: Boolean = false,
-    compact: Boolean = false,
-    stateDesc: String? = null
-) {
-    val reducedMotion = com.aura.phone.core.designsystem.theme.LocalReducedMotion.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val iconWash by animateColorAsState(
-        targetValue = when {
-            !enabled -> palette.chipBg.copy(alpha = 0.25f)
-            selected -> accentTint.copy(alpha = 0.24f)
-            pressed -> palette.chipSelectedBg
-            else -> palette.chipBg.copy(alpha = 0.72f)
-        },
-        animationSpec = tween(if (reducedMotion) 1 else 140),
-        label = "HorizonIconWash"
-    )
-    val iconFgColor by animateColorAsState(
-        targetValue = when {
-            !enabled -> palette.inkDisabled
-            selected || forceAccentIcon -> accentTint
-            quiet -> palette.inkSecondary
-            else -> palette.inkPrimary
-        },
-        animationSpec = tween(if (reducedMotion) 1 else 140),
-        label = "HorizonIconFg"
-    )
-    val labelFgColor by animateColorAsState(
-        targetValue = when {
-            !enabled -> palette.inkDisabled
-            selected -> palette.inkPrimary
-            forceAccentIcon -> accentTint
-            else -> palette.inkSecondary
-        },
-        animationSpec = tween(if (reducedMotion) 1 else 140),
-        label = "HorizonLabelFg"
-    )
-
-    val density = LocalDensity.current
-    val labelSizeSp = if (density.fontScale > 1.15f) 10.5.sp else 11.5.sp
-
-    Column(
-        modifier = modifier
-            .heightIn(min = if (compact) 52.dp else 64.dp)
-            .tactilePressScale(interactionSource, reducedMotion, pressedScale = 0.94f)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick
-            )
-            .semantics {
-                if (stateDesc != null) stateDescription = stateDesc
-            }
-            .padding(horizontal = 2.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(if (compact) 42.dp else 52.dp)
-                .clip(CircleShape)
-                .background(iconWash)
-                .border(
-                    width = 0.75.dp,
-                    color = if (selected && enabled) accentTint.copy(alpha = 0.55f) else palette.inkPrimary.copy(alpha = 0.12f),
-                    shape = CircleShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            LineIcon(
-                iconRes = iconRes,
-                contentDescription = null,
-                tint = iconFgColor,
-                modifier = Modifier.size(if (compact) 20.dp else 22.dp)
+                keypadSelected = keypadActive,
+                keypadEnabled = keypadEnabled,
+                keypadContentDesc = "Keypad",
+                keypadStateDesc = if (keypadActive) "Selected" else null,
+                onKeypadClick = onToggleKeypad
             )
         }
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = label,
-            fontFamily = NeutralSansFamily,
-            fontSize = labelSizeSp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            letterSpacing = 0.sp,
-            color = labelFgColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Box(
-            modifier = Modifier
-                .width(16.dp)
-                .height(2.dp)
-                .clip(CircleShape)
-                .background(if (selected && enabled) accentTint else Color.Transparent)
-        )
     }
 }
 
@@ -2624,6 +3003,7 @@ private fun PostCallControlPanel(
     isContactSaved: Boolean,
     contactResolutionState: ContactResolutionState? = null,
     isLightSurface: Boolean = false,
+    hasPosterBackdrop: Boolean = false,
     palette: CallControlPalette = CallControlPalette.Default,
     onCallBack: () -> Unit,
     onMessage: () -> Unit,
@@ -2634,12 +3014,6 @@ private fun PostCallControlPanel(
     onAnyInteraction: () -> Unit = {}
 ) {
     val reducedMotion = com.aura.phone.core.designsystem.theme.LocalReducedMotion.current
-    val callBackGradient = remember {
-        Brush.horizontalGradient(
-            listOf(Color(0xFF1A965F), Color(0xFF23B172))
-        )
-    }
-
     val effectiveSaved = isContactSaved || contactResolutionState == ContactResolutionState.SAVED_CONTACT
     val contactTileIconRes = when {
         effectiveSaved -> R.drawable.ic_line_person
@@ -2661,10 +3035,10 @@ private fun PostCallControlPanel(
         else -> false
     }
 
-    Column(
+    CallPrimaryGridMetricsBox(
         modifier = Modifier
             .fillMaxWidth()
-            .horizonScrimBackdrop(palette.panelBg)
+            .then(if (hasPosterBackdrop) Modifier.horizonScrimBackdrop(palette.panelBg) else Modifier)
             .navigationBarsPadding()
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -2676,133 +3050,113 @@ private fun PostCallControlPanel(
                     }
                 }
             }
-            .padding(horizontal = 24.dp)
-            .padding(top = 14.dp, bottom = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Primary Action: Centered Emerald-Mint Call back pill
-        val callBackInteraction = remember { MutableInteractionSource() }
-        Row(
+    ) { buttonSize, iconSize, _, sidePadding, rowSpacing, iconLabelGap, labelSizeSp ->
+        val bottomPad = if (buttonSize < 70.dp) 18.dp else 28.dp
+        Column(
             modifier = Modifier
-                .widthIn(min = 196.dp, max = 236.dp)
-                .height(50.dp)
-                .tactilePressScale(callBackInteraction, reducedMotion, pressedScale = 0.96f)
-                .clip(CircleShape)
-                .background(if (hasNumber) callBackGradient else Brush.horizontalGradient(listOf(palette.chipDisabledBg.copy(alpha = 0.45f), palette.chipDisabledBg.copy(alpha = 0.45f))))
-                .clickable(
+                .fillMaxWidth()
+                .padding(horizontal = sidePadding)
+                .padding(bottom = bottomPad),
+            verticalArrangement = Arrangement.spacedBy(rowSpacing)
+        ) {
+            // Row 1: Message — Call back — Contact (exact 3-column iOS-inspired post-call layout)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top
+            ) {
+                CallControlCircleButton(
+                    label = "Message",
+                    iconRes = R.drawable.ic_line_message,
+                    buttonSize = buttonSize,
+                    iconSize = iconSize,
+                    iconLabelGap = iconLabelGap,
+                    labelSizeSp = labelSizeSp,
+                    selected = false,
                     enabled = hasNumber,
-                    interactionSource = callBackInteraction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onCallBack
+                    palette = palette,
+                    reducedMotion = reducedMotion,
+                    onClick = onMessage,
+                    modifier = Modifier.weight(1f).testTag("post_call_message")
                 )
-                .padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            LineIcon(
-                iconRes = R.drawable.ic_line_call,
-                contentDescription = null,
-                tint = if (hasNumber) Color.White else palette.inkDisabled,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "Call back",
-                fontFamily = NeutralSansFamily,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (hasNumber) Color.White else palette.inkDisabled,
-                maxLines = 1
-            )
-        }
-
-        // Secondary Communication Row: Message | Contact (or Add contact) with locked bounds
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            HorizonControlItem(
-                iconRes = R.drawable.ic_line_message,
-                label = "Message",
-                selected = false,
-                enabled = hasNumber,
-                palette = palette,
-                compact = true,
-                onClick = onMessage,
-                modifier = Modifier.weight(1f)
-            )
-            HorizonControlItem(
-                iconRes = contactTileIconRes,
-                label = contactTileLabel,
-                selected = false,
-                enabled = contactTileEnabled,
-                palette = palette,
-                compact = true,
-                onClick = onOpenContact,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        HorizonDivider(color = palette.inkPrimary)
-
-        // Understated Follow-up Utilities: Note | Remind me
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            HorizonControlItem(
-                iconRes = R.drawable.ic_line_note,
-                label = "Note",
-                selected = false,
-                enabled = hasNumber,
-                palette = palette,
-                quiet = true,
-                compact = true,
-                onClick = onOpenNote,
-                modifier = Modifier.weight(1f)
-            )
-            HorizonControlItem(
-                iconRes = R.drawable.ic_line_reminder,
-                label = "Remind me",
-                selected = false,
-                enabled = hasNumber,
-                palette = palette,
-                quiet = true,
-                compact = true,
-                onClick = onOpenReminder,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // Minimal centered Close dismissal (never full-width)
-        val closeInteraction = remember { MutableInteractionSource() }
-        val closePressed by closeInteraction.collectIsPressedAsState()
-        Box(
-            modifier = Modifier
-                .widthIn(min = 112.dp)
-                .height(48.dp)
-                .clip(CircleShape)
-                .background(if (closePressed) palette.inkPrimary.copy(alpha = 0.08f) else Color.Transparent)
-                .clickable(
-                    interactionSource = closeInteraction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClose
+                CallControlCircleButton(
+                    label = "Call back",
+                    iconRes = R.drawable.ic_line_call_filled,
+                    buttonSize = buttonSize,
+                    iconSize = iconSize,
+                    iconLabelGap = iconLabelGap,
+                    labelSizeSp = labelSizeSp,
+                    selected = false,
+                    enabled = hasNumber,
+                    overrideFillColor = ViceColors.AnswerCallGreen,
+                    palette = palette,
+                    reducedMotion = reducedMotion,
+                    onClick = onCallBack,
+                    modifier = Modifier.weight(1f).testTag("post_call_call_back")
                 )
-                .padding(horizontal = 24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "Close",
-                fontFamily = NeutralSansFamily,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = palette.inkSecondary
-            )
+                CallControlCircleButton(
+                    label = contactTileLabel,
+                    iconRes = contactTileIconRes,
+                    buttonSize = buttonSize,
+                    iconSize = iconSize,
+                    iconLabelGap = iconLabelGap,
+                    labelSizeSp = labelSizeSp,
+                    selected = false,
+                    enabled = contactTileEnabled,
+                    palette = palette,
+                    reducedMotion = reducedMotion,
+                    onClick = onOpenContact,
+                    modifier = Modifier.weight(1f).testTag("post_call_contact")
+                )
+            }
+
+            // Row 2: Note — Close — Remind me
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top
+            ) {
+                CallControlCircleButton(
+                    label = "Note",
+                    iconRes = R.drawable.ic_line_note,
+                    buttonSize = buttonSize,
+                    iconSize = iconSize,
+                    iconLabelGap = iconLabelGap,
+                    labelSizeSp = labelSizeSp,
+                    selected = false,
+                    enabled = hasNumber,
+                    palette = palette,
+                    reducedMotion = reducedMotion,
+                    onClick = onOpenNote,
+                    modifier = Modifier.weight(1f).testTag("post_call_note")
+                )
+                CallControlCircleButton(
+                    label = "Close",
+                    iconRes = R.drawable.ic_line_close,
+                    buttonSize = buttonSize,
+                    iconSize = iconSize,
+                    iconLabelGap = iconLabelGap,
+                    labelSizeSp = labelSizeSp,
+                    selected = false,
+                    enabled = true,
+                    palette = palette,
+                    reducedMotion = reducedMotion,
+                    onClick = onClose,
+                    modifier = Modifier.weight(1f).testTag("post_call_close")
+                )
+                CallControlCircleButton(
+                    label = "Remind me",
+                    iconRes = R.drawable.ic_line_reminder,
+                    buttonSize = buttonSize,
+                    iconSize = iconSize,
+                    iconLabelGap = iconLabelGap,
+                    labelSizeSp = labelSizeSp,
+                    selected = false,
+                    enabled = hasNumber,
+                    palette = palette,
+                    reducedMotion = reducedMotion,
+                    onClick = onOpenReminder,
+                    modifier = Modifier.weight(1f).testTag("post_call_remind")
+                )
+            }
         }
     }
 }
