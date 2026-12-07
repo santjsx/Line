@@ -119,60 +119,66 @@ class PosterLifecycleAndCallIntegrationTest {
 
     @Test
     fun `saved poster persists across repository recreation and survives contact lookupKey change via uri id and canonical numbers`() = runTest {
-        val repo1 = newRepo()
-        val photoFile = createValidPhotoFile("alice_poster.jpg")
-        val poster = PosterPresets.VICE_CITY.poster.copy(
-            id = "poster_alice",
-            contactLookupKey = "0r1-oldkey",
-            contactId = 42L,
-            contactLookupUri = "content://com.android.contacts/contacts/lookup/0r1-oldkey/42",
-            associatedNumbers = listOf("+91 98402 51299", "09840251299", "+1 (555) 210-1001"),
-            presetId = "custom",
-            background = PosterBackground.Photo(
-                localFilePath = photoFile.absolutePath,
-                scale = 1.8f,
-                focalX = 0.25f,
-                focalY = 0.65f,
-                brightness = 0.1f,
-                contrast = 1.15f,
-                saturation = 0.9f
+        val previousLocale = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale("en", "IN"))
+        try {
+            val repo1 = newRepo()
+            val photoFile = createValidPhotoFile("alice_poster.jpg")
+            val poster = PosterPresets.VICE_CITY.poster.copy(
+                id = "poster_alice",
+                contactLookupKey = "0r1-oldkey",
+                contactId = 42L,
+                contactLookupUri = "content://com.android.contacts/contacts/lookup/0r1-oldkey/42",
+                associatedNumbers = listOf("+91 98402 51299", "09840251299", "+1 (555) 210-1001"),
+                presetId = "custom",
+                background = PosterBackground.Photo(
+                    localFilePath = photoFile.absolutePath,
+                    scale = 1.8f,
+                    focalX = 0.25f,
+                    focalY = 0.65f,
+                    brightness = 0.1f,
+                    contrast = 1.15f,
+                    saturation = 0.9f
+                )
             )
-        )
 
-        val saveResult = repo1.savePosterDetailed(poster)
-        assertTrue(saveResult is PosterSaveResult.Success)
-        val saved = (saveResult as PosterSaveResult.Success).poster
-        assertEquals(2L, saved.revision)
+            val saveResult = repo1.savePosterDetailed(poster)
+            assertTrue(saveResult is PosterSaveResult.Success)
+            val saved = (saveResult as PosterSaveResult.Success).poster
+            assertEquals(2L, saved.revision)
 
-        val repo2 = newRepo()
+            val repo2 = newRepo()
 
-        val byKey = repo2.observeCallPoster(
-            ContactPosterQuery(lookupKey = "0r1-oldkey", isSavedContact = true)
-        ).first()
-        assertEquals("poster_alice", byKey?.id)
+            val byKey = repo2.observeCallPoster(
+                ContactPosterQuery(lookupKey = "0r1-oldkey", isSavedContact = true)
+            ).first()
+            assertEquals("poster_alice", byKey?.id)
 
-        val byUri = repo2.observeCallPoster(
-            ContactPosterQuery(
-                lookupKey = "0r9-newkey-after-sync",
-                lookupUri = "content://com.android.contacts/contacts/lookup/0r1-oldkey/42",
-                isSavedContact = true
-            )
-        ).first()
-        assertEquals("poster_alice", byUri?.id)
+            val byUri = repo2.observeCallPoster(
+                ContactPosterQuery(
+                    lookupKey = "0r9-newkey-after-sync",
+                    lookupUri = "content://com.android.contacts/contacts/lookup/0r1-oldkey/42",
+                    isSavedContact = true
+                )
+            ).first()
+            assertEquals("poster_alice", byUri?.id)
 
-        val byId = repo2.observeCallPoster(
-            ContactPosterQuery(lookupKey = "0r9-newkey", contactId = 42L, isSavedContact = true)
-        ).first()
-        assertEquals("poster_alice", byId?.id)
+            val byId = repo2.observeCallPoster(
+                ContactPosterQuery(lookupKey = "0r9-newkey", contactId = 42L, isSavedContact = true)
+            ).first()
+            assertEquals("poster_alice", byId?.id)
 
-        val byNumber = repo2.observeCallPoster(
-            ContactPosterQuery(
-                lookupKey = "completely_new_key",
-                normalizedNumber = "9840251299",
-                isSavedContact = true
-            )
-        ).first()
-        assertEquals("poster_alice", byNumber?.id)
+            val byNumber = repo2.observeCallPoster(
+                ContactPosterQuery(
+                    lookupKey = "completely_new_key",
+                    normalizedNumber = "9840251299",
+                    isSavedContact = true
+                )
+            ).first()
+            assertEquals("poster_alice", byNumber?.id)
+        } finally {
+            java.util.Locale.setDefault(previousLocale)
+        }
     }
 
     @Test
