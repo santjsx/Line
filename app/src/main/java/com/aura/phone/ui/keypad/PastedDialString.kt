@@ -1,6 +1,22 @@
 package com.aura.phone.ui.keypad
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+
 internal const val MAX_KEYPAD_LENGTH = 32
+
+internal fun readPastedDialStringFromClipboard(context: Context): String? = try {
+    parsePastedClipboard(context.getSystemService(ClipboardManager::class.java)?.primaryClip)
+} catch (_: RuntimeException) {
+    null
+}
+
+internal fun parsePastedClipboard(clip: ClipData?): String? {
+    if (clip?.itemCount != 1 || clip.description?.hasMimeType("text/*") != true) return null
+    val item = clip.getItemAt(0)
+    return if (item.uri == null && item.intent == null) parsePastedDialString(item.text) else null
+}
 
 /** Clipboard text represents one complete dial target. Validate before the permissive vanity-number sanitizer. */
 internal fun parsePastedDialString(text: CharSequence?): String? {

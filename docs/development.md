@@ -22,16 +22,26 @@
 
 ### Signed Release Builds
 
-Release builds enable R8 minification and resource shrinking. Set the following environment variables before running `assembleRelease`:
+Release builds enable R8 minification, resource shrinking, and fail-closed release signing (silent debug-keystore fallback is disabled). Set the following environment variables before running `assembleRelease`:
 
 ```powershell
 $env:AURA_RELEASE_KEYSTORE = "path/to/release.jks"
 $env:AURA_RELEASE_KEY_ALIAS = "your-alias"
-$env:AURA_RELEASE_STORE_PASSWORD = "***"
-$env:AURA_RELEASE_KEY_PASSWORD = "***"
+$env:AURA_RELEASE_STORE_PASSWORD = "<store-password>"
+$env:AURA_RELEASE_KEY_PASSWORD = "<key-password>"
 
 .\gradlew.bat assembleRelease
 ```
+
+`assembleRelease` automatically runs `generateReleaseUpdateManifest` after signing to emit `Line-v<versionName>.apk` and `update-manifest.json` under `app/build/outputs/apk/release/`.
+
+For trusted CI releases (`.github/workflows/release.yml`), configure encrypted repository/environment secrets:
+- `AURA_RELEASE_KEYSTORE_BASE64` (base64-encoded keystore decoded only into a `0600` temp file in `$RUNNER_TEMP` and deleted in `always()`)
+- `AURA_RELEASE_STORE_PASSWORD`
+- `AURA_RELEASE_KEY_ALIAS`
+- `AURA_RELEASE_KEY_PASSWORD`
+
+> **Signing Identity Note**: Prior `v1.0`–`v1.0.2` APKs were signed with the local `Android Debug` certificate. Moving to a dedicated release keystore introduces a new signing identity; Android and `OtaUpdateManager` block in-place upgrades across mismatched certificates, so existing debug-signed installs must export backups and uninstall before installing a release-key-signed APK.
 
 ---
 

@@ -1,3 +1,4 @@
+import java.security.KeyStore
 import java.security.MessageDigest
 
 plugins {
@@ -5,6 +6,19 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose.compiler)
 }
+
+val releaseStorePath = providers.environmentVariable("AURA_RELEASE_KEYSTORE").orNull?.trim()?.takeIf { it.isNotEmpty() }
+val releaseStorePassword = providers.environmentVariable("AURA_RELEASE_STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("AURA_RELEASE_KEY_ALIAS").orNull?.trim()?.takeIf { it.isNotEmpty() }
+val releaseKeyPassword = providers.environmentVariable("AURA_RELEASE_KEY_PASSWORD").orNull
+val resolvedReleaseStoreFile = releaseStorePath?.let { path ->
+    File(path).takeIf { it.isAbsolute } ?: rootProject.file(path)
+}
+val hasCompleteReleaseSigning =
+    resolvedReleaseStoreFile != null &&
+        !releaseStorePassword.isNullOrEmpty() &&
+        releaseKeyAlias != null &&
+        !releaseKeyPassword.isNullOrEmpty()
 
 android {
     namespace = "com.aura.phone"
@@ -14,8 +28,8 @@ android {
         applicationId = "com.aura.phone"
         minSdk = 29
         targetSdk = 35
-        versionCode = 36
-        versionName = "1.0.3"
+        versionCode = 37
+        versionName = "1.0.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -27,14 +41,13 @@ android {
         archivesName.set("line-${defaultConfig.versionName}")
     }
 
-    val releaseStore = providers.environmentVariable("AURA_RELEASE_KEYSTORE").orNull
     signingConfigs {
-        if (releaseStore != null) {
+        if (hasCompleteReleaseSigning) {
             create("release") {
-                storeFile = rootProject.file(releaseStore)
-                storePassword = providers.environmentVariable("AURA_RELEASE_STORE_PASSWORD").get()
-                keyAlias = providers.environmentVariable("AURA_RELEASE_KEY_ALIAS").get()
-                keyPassword = providers.environmentVariable("AURA_RELEASE_KEY_PASSWORD").get()
+                storeFile = resolvedReleaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -47,7 +60,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -153,32 +166,67 @@ tasks.register("generateReleaseUpdateManifest") {
         } else {
             null
         }
-        if (apkFile != null && apkFile.exists()) {
-            val digest = MessageDigest.getInstance("SHA-256")
-            apkFile.inputStream().use { input ->
-                val buf = ByteArray(32 * 1024)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    digest.update(buf, 0, n)
-                }
+        if (apkFile == null || !apkFile.exists()) {
+            throw GradleException(
+                "No signed release APK found in ${dir.absolutePath}. Configure AURA_RELEASE_* env vars and run assembleRelease."
+            )
+        }
+        val expectedCertSha = project.findProperty("auraReleaseCertSha256")?.toString()?.trim()?.lowercase()
+        if (!expectedCertSha.isNullOrBlank() && hasCompleteReleaseSigning && resolvedReleaseStoreFile != null) {
+            val ks = KeyStore.getInstance(resolvedReleaseStoreFile, releaseStorePassword!!.toCharArray())
+            val cert = ks.getCertificate(releaseKeyAlias)
+                ?: throw GradleException("Release alias '$releaseKeyAlias' not found in ${resolvedReleaseStoreFile.name}.")
+            val certSha = MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString("") { "%02x".format(it) }
+            if (certSha != expectedCertSha) {
+                throw GradleException(
+                    "Release signing certificate SHA-256 ($certSha) does not match expected auraReleaseCertSha256 ($expectedCertSha)."
+                )
             }
-            val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
-            val manifestFile = File(dir, "update-manifest.json")
-            manifestFile.writeText(
-                """
-                {
-                  "schemaVersion": 1,
-                  "packageName": "$appId",
-                  "versionCode": $verCode,
-                  "versionName": "$verName",
-                  "minSdk": $minSdkVer,
-                  "abi": "universal",
-                  "assetName": "${apkFile.name}",
-                  "sizeBytes": ${apkFile.length()},
-                  "sha256": "$shaHex"
-                }
-                """.trimIndent() + "\n"
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        apkFile.inputStream().use { input ->
+            val buf = ByteArray(32 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
+        val manifestFile = File(dir, "update-manifest.json")
+        manifestFile.writeText(
+            """
+            {
+              "schemaVersion": 1,
+              "packageName": "$appId",
+              "versionCode": $verCode,
+              "versionName": "$verName",
+              "minSdk": $minSdkVer,
+              "abi": "universal",
+              "assetName": "${apkFile.name}",
+              "sizeBytes": ${apkFile.length()},
+              "sha256": "$shaHex"
+            }
+            """.trimIndent() + "\n"
+        )
+    }
+}
+
+gradle.taskGraph.whenReady {
+    val releaseTasks = allTasks.filter {
+        it.name in setOf("packageRelease", "assembleRelease", "bundleRelease", "generateReleaseUpdateManifest")
+    }
+    if (releaseTasks.isNotEmpty()) {
+        if (!hasCompleteReleaseSigning) {
+            throw GradleException(
+                "Release signing is not configured. Set AURA_RELEASE_KEYSTORE, " +
+                    "AURA_RELEASE_STORE_PASSWORD, AURA_RELEASE_KEY_ALIAS, and AURA_RELEASE_KEY_PASSWORD " +
+                    "(debug keystore fallback is disabled for release builds)."
+            )
+        }
+        if (resolvedReleaseStoreFile?.isFile != true) {
+            throw GradleException(
+                "AURA_RELEASE_KEYSTORE file does not exist: ${resolvedReleaseStoreFile?.absolutePath}"
             )
         }
     }

@@ -1,11 +1,18 @@
 package com.aura.phone.ui.poster
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.aura.phone.core.designsystem.components.isolateBackgroundWhen
 import com.aura.phone.core.designsystem.theme.AuraTheme
 import com.aura.phone.core.model.CallSnapshot
 import com.aura.phone.core.model.CallState
@@ -141,28 +148,59 @@ class PosterCallIntegrationTest {
 
     @Test
     fun previewModeIsolatesSimulatedCallControlsWithoutTriggeringRealTelecom() {
+        var saveCalls = 0
+        var deleteCalls = 0
+        var importCalls = 0
+        var bgTaps = 0
         val fakeRepo = object : PosterRepository {
             override fun getPosterForContact(lookupKey: String): Flow<ContactPoster?> = flowOf(null)
             override fun getGlobalPoster(): Flow<ContactPoster> = flowOf(PosterPresets.VICE_CITY.poster)
             override fun resolvePoster(lookupKey: String?): Flow<ContactPoster> = flowOf(PosterPresets.VICE_CITY.poster)
-            override suspend fun savePoster(poster: ContactPoster): Boolean = true
-            override suspend fun deletePoster(lookupKey: String): Boolean = true
-            override suspend fun importPhotoAsset(sourceUri: android.net.Uri): String? = null
+            override suspend fun savePoster(poster: ContactPoster): Boolean {
+                saveCalls++
+                return true
+            }
+            override suspend fun deletePoster(lookupKey: String): Boolean {
+                deleteCalls++
+                return true
+            }
+            override suspend fun importPhotoAsset(sourceUri: android.net.Uri): String? {
+                importCalls++
+                return null
+            }
         }
         composeRule.setContent {
             AuraTheme {
-                PosterStudioScreen(
-                    posterRepository = fakeRepo,
-                    contactLookupKey = "k1",
-                    contactName = "Ada",
-                    onDismiss = {},
-                    onSaved = {}
-                )
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .isolateBackgroundWhen(true)
+                            .clickable { bgTaps++ }
+                    )
+                    PosterStudioScreen(
+                        posterRepository = fakeRepo,
+                        contactLookupKey = "k1",
+                        contactName = "Ada",
+                        onDismiss = {},
+                        onSaved = {}
+                    )
+                }
             }
         }
         composeRule.onNodeWithText("Preview").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("poster_live_preview_controls").assertIsDisplayed()
+        composeRule.onNodeWithTag("poster_live_preview_controls").performClick()
         composeRule.onNodeWithText("Outgoing").performClick()
         composeRule.onNodeWithText("Calling…").assertIsDisplayed()
+        composeRule.onNodeWithText("Ongoing").performClick()
+        composeRule.onNodeWithText("00:24 · On call").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Close preview").performClick()
+        composeRule.onNodeWithText("Preview").assertIsDisplayed()
+        assertEquals(0, saveCalls)
+        assertEquals(0, deleteCalls)
+        assertEquals(0, importCalls)
+        assertEquals(0, bgTaps)
     }
 }

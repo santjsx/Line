@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aura.phone.core.poster.LocalPosterRepository
+import com.aura.phone.core.poster.PosterSaveResult
 import com.aura.phone.core.poster.model.PosterBackground
 import com.aura.phone.core.poster.model.PosterPresets
 import kotlinx.coroutines.flow.first
@@ -106,19 +107,50 @@ class PosterStudioRegressionTest {
 
     @Test fun importedPhotoAndItsEditsSurviveRepositoryRecreation() = runBlocking {
         val source = File.createTempFile("studio", ".png", app.cacheDir)
+        var clockMillis = 1_700_000_000_000L
+        val timedRepo = LocalPosterRepository(isolated, timeProvider = { clockMillis })
         try {
             val original = Bitmap.createBitmap(2560, 1280, Bitmap.Config.ARGB_8888)
             source.outputStream().use { original.compress(Bitmap.CompressFormat.PNG, 100, it) }
             original.recycle()
-            val path = requireNotNull(repo.importPhotoAsset(Uri.fromFile(source)))
+            val path = requireNotNull(timedRepo.importPhotoAsset(Uri.fromFile(source)))
+            // Remove original external source immediately to prove private copy survives URI/source loss
+            source.delete()
             try {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, bounds)
                 assertEquals(1920, bounds.outWidth)
-                val poster = PosterPresets.VICE_CITY.poster.copy(contactLookupKey = "photo",
-                    background = PosterBackground.Photo(path, scale = 1.6f, rotation = 90f, filterPreset = "NOIR"))
-                assertTrue(repo.savePoster(poster))
-                assertEquals(poster, LocalPosterRepository(isolated).resolvePoster("photo").first())
+                assertEquals(960, bounds.outHeight)
+                assertTrue(File(path).length() > 0L)
+
+                val draft = PosterPresets.VICE_CITY.poster.copy(
+                    contactLookupKey = "photo",
+                    background = PosterBackground.Photo(path, scale = 1.6f, rotation = 90f, filterPreset = "NOIR")
+                )
+                val save1 = timedRepo.savePosterDetailed(draft)
+                assertTrue(save1 is PosterSaveResult.Success)
+                val committed1 = (save1 as PosterSaveResult.Success).poster
+                assertEquals(clockMillis, committed1.createdAtMillis)
+                assertEquals(clockMillis, committed1.updatedAtMillis)
+                assertEquals(draft.revision + 1L, committed1.revision)
+
+                val recreated1 = LocalPosterRepository(isolated, timeProvider = { clockMillis })
+                assertEquals(committed1, recreated1.resolvePoster("photo").first())
+                assertEquals("vice_city", recreated1.resolvePoster("other-contact").first().presetId)
+
+                // Subsequent edit keeps createdAtMillis stable, updates updatedAtMillis, and increments revision once
+                clockMillis += 60_000L
+                val updatedDraft = committed1.copy(
+                    presetId = "custom",
+                    nameY = 0.28f
+                )
+                val save2 = recreated1.savePosterDetailed(updatedDraft)
+                assertTrue(save2 is PosterSaveResult.Success)
+                val committed2 = (save2 as PosterSaveResult.Success).poster
+                assertEquals(committed1.createdAtMillis, committed2.createdAtMillis)
+                assertEquals(clockMillis, committed2.updatedAtMillis)
+                assertEquals(committed1.revision + 1L, committed2.revision)
+                assertEquals(committed2, LocalPosterRepository(isolated).resolvePoster("photo").first())
             } finally { File(path).delete() }
         } finally { source.delete() }
     }

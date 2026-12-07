@@ -2,7 +2,6 @@
 
 package com.aura.phone.ui.keypad
 
-import android.content.ClipboardManager
 import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -494,15 +493,7 @@ fun DialpadBottomSheetOverlay(
                         if (dialedNumber.isEmpty()) R.string.keypad_paste else R.string.keypad_replace_from_clipboard
                     )
                     fun pasteNumber() {
-                        val target = try {
-                            val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
-                            if (clip?.itemCount == 1 && clip.description.hasMimeType("text/*")) {
-                                val item = clip.getItemAt(0)
-                                if (item.uri == null && item.intent == null) parsePastedDialString(item.text) else null
-                            } else null
-                        } catch (_: RuntimeException) {
-                            null
-                        }
+                        val target = readPastedDialStringFromClipboard(context)
                         if (target == null) {
                             Toast.makeText(context, R.string.keypad_paste_invalid, Toast.LENGTH_SHORT).show()
                         } else {

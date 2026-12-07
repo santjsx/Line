@@ -296,24 +296,29 @@ fun PosterStudioScreen(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .clearAndSetSemantics { }
                         .testTag("poster_live_preview_controls")
                 ) {
-                    when (previewMode) {
-                        LivePreviewCallMode.INCOMING -> {
-                            IncomingCallDock({}, {}, Modifier.padding(24.dp))
-                        }
-                        LivePreviewCallMode.OUTGOING, LivePreviewCallMode.ONGOING -> {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                CallActionDock(false, false, AudioRoute.EARPIECE, {}, {}, {}, {})
-                                EndCallButton({}, Modifier.padding(top = 8.dp, bottom = 14.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clearAndSetSemantics { }
+                    ) {
+                        when (previewMode) {
+                            LivePreviewCallMode.INCOMING -> {
+                                IncomingCallDock({}, {}, Modifier.padding(24.dp))
+                            }
+                            LivePreviewCallMode.OUTGOING, LivePreviewCallMode.ONGOING -> {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    CallActionDock(false, false, AudioRoute.EARPIECE, {}, {}, {}, {})
+                                    EndCallButton({}, Modifier.padding(top = 8.dp, bottom = 14.dp))
+                                }
                             }
                         }
+                        Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
                     }
-                    Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
                 }
             }
 

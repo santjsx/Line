@@ -29,7 +29,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
@@ -288,8 +288,15 @@ class TouchIsolationRegressionTest {
         composeRule.waitForIdle()
         assertEquals(0, fgListState.firstVisibleItemIndex)
 
-        // Scroll past compact viewport to bottom entry and tap it
-        composeRule.onNodeWithText("Setting Item 19").performScrollTo().assertIsDisplayed().performClick()
+        // Tap over isolated background remains blocked
+        composeRule.onNodeWithTag("settings_bg_btn").performTouchInput { click(center) }
+        composeRule.waitForIdle()
+        assertEquals(0, bgClicks)
+
+        // Scroll lazy container past compact viewport to bottom entry and tap it
+        composeRule.onNodeWithTag("settings_scroll_list").performScrollToIndex(19)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Setting Item 19").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
         assertEquals(19, lastSelectedRow)

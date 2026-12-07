@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -23,6 +24,7 @@ import com.aura.phone.core.model.SimAccount
 import com.aura.phone.core.search.T9SearchEngine
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -201,11 +203,17 @@ class DialpadLayoutStabilityTest {
 
         val bounds = captureBounds(allKeyTags + anchoredRegionTags)
         pasteText("254")
+        composeRule.waitUntil(3_000) {
+            composeRule.onAllNodes(hasText("Alice")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Alice").performClick()
         composeRule.runOnIdle { assertEquals("2025550142", number) }
         composeRule.onNodeWithText("Carrier B").performClick()
         repeat(2) { pasteText("+４４ (20) 7946-0123") }
-        paste(ClipData.newPlainText("fixture", "911").apply { addItem(ClipData.Item("112")) })
+        // Multi-item clip guard + OS ClipboardManager rejection of multi-target, URI, and prose clips
+        assertNull(parsePastedClipboard(ClipData.newPlainText("fixture", "911").apply { addItem(ClipData.Item("112")) }))
+        pasteText("911, 112")
+        pasteText("911\n112")
         paste(ClipData.newRawUri("fixture", Uri.parse("example:fixture")))
         pasteText("Please call 911")
         composeRule.runOnIdle {
