@@ -2,15 +2,18 @@
 
 package com.aura.phone.ui.keypad
 
+import android.content.ClipboardManager
 import android.content.Intent
-import android.net.Uri
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.provider.ContactsContract
-import android.telephony.PhoneNumberUtils
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import com.aura.phone.core.telecom.PhoneNumberSanitizer
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import com.aura.phone.core.telecom.SpecialCodeDispatcher
+import com.aura.phone.core.telecom.SpecialCodeType
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -19,32 +22,39 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,25 +69,37 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.phone.R
+import com.aura.phone.core.designsystem.components.ContactAvatar
 import com.aura.phone.core.designsystem.components.DIALPAD_KEYS
 import com.aura.phone.core.designsystem.components.KeypadKey
 import com.aura.phone.core.designsystem.components.LineIcon
+import com.aura.phone.core.designsystem.components.SimOrCarrierIcon
+import com.aura.phone.core.designsystem.theme.AuraPlatformTextStyle
+import com.aura.phone.core.designsystem.theme.EditorialSerifFamily
+import com.aura.phone.core.designsystem.theme.LocalAuraPalette
+import com.aura.phone.core.designsystem.theme.LocalReducedMotion
+import com.aura.phone.core.designsystem.theme.NeutralSansFamily
 import com.aura.phone.core.designsystem.theme.ViceColors
+import com.aura.phone.core.designsystem.theme.vicePageBackground
 import com.aura.phone.core.model.SimAccount
 import com.aura.phone.core.model.T9MatchResult
 import com.aura.phone.core.model.T9MatchType
 import com.aura.phone.core.search.T9SearchEngine
+import com.aura.phone.core.settings.SpeedDialSlot
 
 /**
- * Keypad Screen with Real-Time T9 Search Engine and Apple HIG Aesthetics (DIAL-01, DIAL-02, DIAL-03, DIAL-04).
+ * Full-tab Keypad Screen matching R15 proportions with Vice City surfaces, T9 search,
+ * dual-SIM switcher, speed dial, voicemail (long-press 1), secret code detection, and safe paste.
  */
 @Composable
 fun KeypadScreen(
@@ -85,22 +107,77 @@ fun KeypadScreen(
     simAccounts: List<SimAccount>,
     t9SearchEngine: T9SearchEngine? = null,
     onPlaceCall: (number: String, simAccount: SimAccount?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    defaultSimId: String? = null,
+    speedDialSlots: Map<Char, SpeedDialSlot> = emptyMap(),
+    dialpadTonesEnabled: Boolean = true,
+    hapticEnabled: Boolean = true,
+    hideDialpadLetters: Boolean = false,
+    onSecretCodeDetected: ((String) -> Unit)? = null,
+    onAddContact: ((String) -> Unit)? = null
 ) {
+    val palette = LocalAuraPalette.current
+    val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    var dialedNumber by androidx.compose.runtime.saveable.rememberSaveable(initialNumber) { mutableStateOf(sanitizeDialedInput(initialNumber)) }
-    var selectedSimIndex by remember { mutableStateOf(0) }
+    var dialedNumber by rememberSaveable(initialNumber) { mutableStateOf(sanitizeDialedInput(initialNumber)) }
+    var pastedSecretCode by rememberSaveable { mutableStateOf<String?>(null) }
+    val initialSimIdx = remember(simAccounts, defaultSimId) {
+        when {
+            simAccounts.size <= 1 -> 0
+            defaultSimId == null -> 0
+            else -> simAccounts.indexOfFirst { it.id == defaultSimId }.coerceAtLeast(0)
+        }
+    }
+    var selectedSimIndex by remember(simAccounts, defaultSimId) { mutableIntStateOf(initialSimIdx) }
     var t9Matches by remember { mutableStateOf<List<T9MatchResult>>(emptyList()) }
 
     val selectedSim = simAccounts.getOrNull(selectedSimIndex) ?: simAccounts.firstOrNull()
 
-    // Back gesture clears dialed digits if present, or clocks the app if empty
+    val audioManager = remember {
+        runCatching { context.getSystemService(android.content.Context.AUDIO_SERVICE) as? AudioManager }.getOrNull()
+    }
+    val toneGenerator = remember {
+        runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 65) }.getOrNull()
+    }
+    DisposableEffect(Unit) {
+        onDispose { runCatching { toneGenerator?.release() } }
+    }
+
+    fun playTone(digit: Char) {
+        if (!dialpadTonesEnabled || toneGenerator == null) return
+        val ringer = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+        if (ringer == AudioManager.RINGER_MODE_SILENT || ringer == AudioManager.RINGER_MODE_VIBRATE) return
+        val tone = when (digit) {
+            '0' -> ToneGenerator.TONE_DTMF_0
+            '1' -> ToneGenerator.TONE_DTMF_1
+            '2' -> ToneGenerator.TONE_DTMF_2
+            '3' -> ToneGenerator.TONE_DTMF_3
+            '4' -> ToneGenerator.TONE_DTMF_4
+            '5' -> ToneGenerator.TONE_DTMF_5
+            '6' -> ToneGenerator.TONE_DTMF_6
+            '7' -> ToneGenerator.TONE_DTMF_7
+            '8' -> ToneGenerator.TONE_DTMF_8
+            '9' -> ToneGenerator.TONE_DTMF_9
+            '*' -> ToneGenerator.TONE_DTMF_S
+            '#' -> ToneGenerator.TONE_DTMF_P
+            else -> return
+        }
+        runCatching { toneGenerator.startTone(tone, 90) }
+    }
+
     BackHandler(enabled = dialedNumber.isNotBlank()) {
         dialedNumber = ""
     }
 
-    // Trigger fast T9 lookup as digits change
+    LaunchedEffect(dialedNumber) {
+        if (dialedNumber == pastedSecretCode) return@LaunchedEffect
+        pastedSecretCode = null
+        if (dialedNumber.isNotEmpty() && SpecialCodeDispatcher.classify(dialedNumber) == SpecialCodeType.SECRET_CODE) {
+            onSecretCodeDetected?.invoke(dialedNumber)
+        }
+    }
+
     LaunchedEffect(dialedNumber, t9SearchEngine) {
         t9Matches = if (t9SearchEngine != null && dialedNumber.isNotBlank()) {
             t9SearchEngine.search(dialedNumber)
@@ -109,27 +186,185 @@ fun KeypadScreen(
         }
     }
 
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
+    val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .vicePageBackground()
+            .statusBarsPadding()
+    ) {
+        val compact = maxHeight < 680.dp
+        val keySize = if (compact) 68.dp else 76.dp
+        val rowGap = if (compact) 8.dp else 12.dp
+
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .background(ViceColors.AmoledBlack)
+                .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .heightIn(min = maxHeight)
-                .padding(horizontal = 24.dp, vertical = 4.dp),
+                .padding(horizontal = 20.dp)
+                .padding(top = 6.dp, bottom = navBottomPad + 84.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Upper Area: T9 Suggestions & Number Display
+            // Upper Area: T9 Suggestions, SIM Capsule, Number Display, Paste / Add Contact
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                // T9 Search Suggestions Row
+                if (simAccounts.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(palette.primarySurface)
+                            .border(0.5.dp, palette.subtleOutline, CircleShape)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        simAccounts.forEachIndexed { index, account ->
+                            val isSelected = index == selectedSimIndex
+                            val label = account.label.ifBlank { "SIM ${index + 1}" }
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) palette.selectedNav else Color.Transparent)
+                                    .clickable {
+                                        if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedSimIndex = index
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SimOrCarrierIcon(
+                                    account = account,
+                                    height = 15.dp,
+                                    fallbackTint = if (isSelected) palette.characterPink else palette.secondaryText
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = label,
+                                    fontFamily = NeutralSansFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) palette.primaryText else palette.secondaryText
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+
+                val formatted = remember(dialedNumber) {
+                    if (dialedNumber.isEmpty()) "" else {
+                        val defaultCountry = runCatching { java.util.Locale.getDefault().country.ifBlank { "US" } }.getOrDefault("US")
+                        PhoneNumberSanitizer.formatDisplayNumber(dialedNumber, defaultCountry)
+                    }
+                }
+                val numScroll = rememberScrollState()
+                LaunchedEffect(formatted) {
+                    if (formatted.isNotEmpty()) {
+                        numScroll.scrollTo(numScroll.maxValue)
+                    }
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .height(54.dp)
+                        .horizontalScroll(numScroll),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = formatted.ifBlank { " " },
+                        style = TextStyle(
+                            fontFamily = EditorialSerifFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = when {
+                                formatted.length > 14 -> 26.sp
+                                formatted.length > 10 -> 32.sp
+                                else -> 38.sp
+                            },
+                            lineHeight = 42.sp,
+                            fontFeatureSettings = "tnum",
+                            platformStyle = AuraPlatformTextStyle
+                        ),
+                        color = if (formatted.isBlank()) Color.Transparent else palette.primaryText,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                // Fixed-height action row: Paste / Add Number
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    fun pasteFromClipboard() {
+                        val target = try {
+                            val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+                            if (clip?.itemCount == 1 && clip.description.hasMimeType("text/*")) {
+                                val item = clip.getItemAt(0)
+                                if (item.uri == null && item.intent == null) parsePastedDialString(item.text) else null
+                            } else null
+                        } catch (_: RuntimeException) {
+                            null
+                        }
+                        if (target == null) {
+                            Toast.makeText(context, R.string.keypad_paste_invalid, Toast.LENGTH_SHORT).show()
+                        } else {
+                            if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            pastedSecretCode = target.takeIf { SpecialCodeDispatcher.classify(it) == SpecialCodeType.SECRET_CODE }
+                            dialedNumber = target
+                        }
+                    }
+
+                    if (dialedNumber.isNotBlank()) {
+                        Text(
+                            text = "Add Number",
+                            fontFamily = NeutralSansFamily,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.characterPink,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    if (onAddContact != null) {
+                                        onAddContact(dialedNumber)
+                                    } else {
+                                        val insertIntent = Intent(Intent.ACTION_INSERT).apply {
+                                            type = ContactsContract.Contacts.CONTENT_TYPE
+                                            putExtra(ContactsContract.Intents.Insert.PHONE, dialedNumber)
+                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                        }
+                                        runCatching { context.startActivity(insertIntent) }
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = stringResource(if (dialedNumber.isEmpty()) R.string.keypad_paste else R.string.keypad_replace),
+                        fontFamily = NeutralSansFamily,
+                        fontSize = 13.5.sp,
+                        color = palette.secondaryText,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = ::pasteFromClipboard)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+
+                // T9 Suggestions Row (fixed height)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (t9Matches.isNotEmpty()) {
@@ -142,11 +377,11 @@ fun KeypadScreen(
                                 T9MatchChip(
                                     match = match,
                                     onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         dialedNumber = match.matchedPhone.number
                                     },
                                     onDirectCall = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         onPlaceCall(match.matchedPhone.number, selectedSim)
                                     }
                                 )
@@ -154,147 +389,12 @@ fun KeypadScreen(
                         }
                     }
                 }
-
-                // SIM Switcher (Apple HIG Segmented Capsule for Dual SIM, or subtle status badge)
-                if (simAccounts.size > 1) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(ViceColors.PrimarySurface)
-                            .border(0.65.dp, ViceColors.SubtleOutline, RoundedCornerShape(16.dp))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        simAccounts.forEachIndexed { index, account ->
-                            val isSelected = index == selectedSimIndex
-                            val label = account.label.ifBlank { "SIM ${index + 1}" }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(if (isSelected) ViceColors.TwilightViolet else Color.Transparent)
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        selectedSimIndex = index
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 5.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    LineIcon(
-                                        iconRes = R.drawable.ic_line_sim,
-                                        contentDescription = null,
-                                        tint = if (isSelected) Color.White else ViceColors.SecondaryText,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = label,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isSelected) Color.White else ViceColors.SecondaryText
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else if (simAccounts.size == 1) {
-                    val label = simAccounts.first().label.ifBlank { "Cellular" }
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ViceColors.DeepAubergine)
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LineIcon(
-                            iconRes = R.drawable.ic_line_sim,
-                            contentDescription = null,
-                            tint = ViceColors.MutedText,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = label,
-                            fontSize = 11.sp,
-                            color = ViceColors.SecondaryText,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Formatted Dialed Number Display (EC-011, EC-351..EC-375)
-                val formatted = remember(dialedNumber) {
-                    val defaultCountry = try {
-                        java.util.Locale.getDefault().country.ifBlank { "US" }
-                    } catch (_: Throwable) {
-                        "US"
-                    }
-                    PhoneNumberSanitizer.formatDisplayNumber(dialedNumber, defaultCountry)
-                }
-                val numScroll = rememberScrollState()
-                LaunchedEffect(formatted) {
-                    if (formatted.isNotEmpty()) {
-                        numScroll.scrollTo(numScroll.maxValue)
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp)
-                        .horizontalScroll(numScroll),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = formatted.ifBlank { " " },
-                        fontSize = when {
-                            formatted.length > 14 -> 26.sp
-                            formatted.length > 10 -> 32.sp
-                            else -> 38.sp
-                        },
-                        lineHeight = 42.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = if (formatted.isBlank()) Color.Transparent else ViceColors.PrimaryText,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                // Fixed 32dp slot for "+ Add Number" so first digit never shifts keypad
-                Box(
-                    modifier = Modifier.height(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (dialedNumber.isNotBlank()) {
-                        Text(
-                            text = "Add Number",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = ViceColors.SunsetPeach,
-                            modifier = Modifier
-                                .clickable {
-                                    val insertIntent = Intent(Intent.ACTION_INSERT).apply {
-                                        type = ContactsContract.Contacts.CONTENT_TYPE
-                                        putExtra(ContactsContract.Intents.Insert.PHONE, dialedNumber)
-                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                    }
-                                    context.startActivity(insertIntent)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                    }
-                }
             }
 
-            // 3x4 Dialpad (Apple HIG 78dp Frosted Circular Keys)
+            // R15 3x4 Circular Dialpad Grid
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(rowGap),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 DIALPAD_KEYS.forEach { row ->
@@ -303,21 +403,34 @@ fun KeypadScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         row.forEach { key ->
+                            val speedSlot = speedDialSlots[key.digit]
                             AppleKeypadDigitButton(
                                 key = key,
+                                keySize = keySize,
+                                hideLetters = hideDialpadLetters,
+                                speedDialHint = speedSlot?.displayName,
+                                reducedMotion = reducedMotion,
                                 onTap = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    playTone(key.digit)
+                                    if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (dialedNumber.length < 32) {
                                         dialedNumber += key.digit
                                     }
                                 },
                                 onLongPress = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     when (key.digit) {
                                         '0' -> if (dialedNumber.length < 32) dialedNumber += '+'
                                         '1' -> onPlaceCall("voicemail", selectedSim)
-                                        '*' -> if (dialedNumber.length < 32) dialedNumber += ',' // DTMF Pause (EC-024)
-                                        '#' -> if (dialedNumber.length < 32) dialedNumber += ';' // DTMF Wait (EC-025)
+                                        '*' -> if (dialedNumber.length < 32) dialedNumber += ','
+                                        '#' -> if (dialedNumber.length < 32) dialedNumber += ';'
+                                        in '2'..'9' -> {
+                                            if (speedSlot != null) {
+                                                onPlaceCall(speedSlot.number, selectedSim)
+                                            } else {
+                                                Toast.makeText(context, "Speed dial ${key.digit} not assigned", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
                                     }
                                 }
                             )
@@ -326,33 +439,30 @@ fun KeypadScreen(
                 }
             }
 
-            // Bottom Action Bar: Call Button and Backspace
+            // R15 Bottom Action Row: Centered Green Circular Call Button + Backspace
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                    .padding(top = 6.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left Placeholder to keep Call Button perfectly centered
                 Spacer(modifier = Modifier.size(56.dp))
 
-                // Apple Green Call Button (74dp Vibrant Green)
                 val callDesc = stringResource(R.string.action_place_call)
                 Box(
                     modifier = Modifier
-                        .size(74.dp)
+                        .size(keySize)
                         .clip(CircleShape)
-                        .background(ViceColors.AnswerCallGreen)
+                        .background(if (dialedNumber.isNotBlank()) palette.callGreen else palette.callGreen.copy(alpha = 0.85f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = ripple(color = Color.White),
                             enabled = dialedNumber.isNotBlank()
                         ) {
                             if (dialedNumber.isNotBlank()) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                val targetSim = selectedSim // Capture immutably at tap time (EC-211)
-                                onPlaceCall(sanitizeDialedInput(dialedNumber), targetSim)
+                                if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onPlaceCall(sanitizeDialedInput(dialedNumber), selectedSim)
                             }
                         }
                         .semantics {
@@ -365,11 +475,10 @@ fun KeypadScreen(
                         iconRes = R.drawable.ic_line_call_filled,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(32.dp)
                     )
                 }
 
-                // Animated Backspace Button (Right side)
                 Box(
                     modifier = Modifier.size(56.dp),
                     contentAlignment = Alignment.Center
@@ -394,8 +503,8 @@ fun KeypadScreen(
                             LineIcon(
                                 iconRes = R.drawable.ic_line_backspace,
                                 contentDescription = "Backspace",
-                                tint = ViceColors.SecondaryText,
-                                modifier = Modifier.size(28.dp)
+                                tint = palette.secondaryText,
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                     }
@@ -405,27 +514,44 @@ fun KeypadScreen(
     }
 }
 
-/**
- * Individual Dialpad Digit Button with responsive tap animation, bold numbers, and sub-letters.
- */
 @Composable
 private fun AppleKeypadDigitButton(
     key: KeypadKey,
+    keySize: Dp,
+    hideLetters: Boolean,
+    speedDialHint: String?,
+    reducedMotion: Boolean,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val description = if (key.letters.isNotBlank()) "${key.digit}, ${key.letters}" else "${key.digit}"
+    val palette = LocalAuraPalette.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val bg by animateColorAsState(
+        targetValue = if (pressed) palette.interactiveSurface else palette.primarySurface,
+        animationSpec = tween(if (reducedMotion) 1 else 70),
+        label = "KeypadCircleBg"
+    )
+    val subText = when {
+        key.digit == '1' -> "VM"
+        !speedDialHint.isNullOrBlank() -> speedDialHint.take(5)
+        hideLetters -> ""
+        else -> key.letters
+    }
+    val description = if (subText.isNotBlank()) "${key.digit}, $subText" else "${key.digit}"
 
     Box(
         modifier = modifier
-            .size(78.dp)
+            .size(keySize)
             .clip(CircleShape)
-            .background(ViceColors.PrimarySurface)
-            .border(0.65.dp, ViceColors.SubtleOutline, CircleShape)
+            .background(bg)
+            .border(0.5.dp, palette.subtleOutline, CircleShape)
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 role = Role.Button,
-                onLongClick = if (key.digit in "01*#") onLongPress else null,
+                onLongClick = if (key.digit in "0123456789*#") onLongPress else null,
                 onClick = onTap
             )
             .semantics {
@@ -440,27 +566,31 @@ private fun AppleKeypadDigitButton(
         ) {
             Text(
                 text = key.digit.toString(),
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Normal,
-                color = ViceColors.PrimaryText,
-                lineHeight = 36.sp
+                style = TextStyle(
+                    fontFamily = EditorialSerifFamily,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Normal,
+                    lineHeight = 34.sp,
+                    fontFeatureSettings = "tnum",
+                    platformStyle = AuraPlatformTextStyle
+                ),
+                color = palette.primaryText
             )
-            if (key.letters.isNotBlank()) {
+            if (subText.isNotBlank()) {
                 Text(
-                    text = key.letters,
-                    fontSize = 10.sp,
-                    color = ViceColors.SecondaryText,
-                    letterSpacing = 1.5.sp,
-                    fontWeight = FontWeight.Bold
+                    text = subText,
+                    fontFamily = NeutralSansFamily,
+                    fontSize = 9.5.sp,
+                    color = if (!speedDialHint.isNullOrBlank()) palette.characterPink else palette.secondaryText,
+                    letterSpacing = 1.2.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
                 )
             }
         }
     }
 }
 
-/**
- * T9 live search match chip for Keypad suggestions.
- */
 @Composable
 private fun T9MatchChip(
     match: T9MatchResult,
@@ -468,6 +598,7 @@ private fun T9MatchChip(
     onDirectCall: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalAuraPalette.current
     val contact = match.contact
     val isPhoneMatch = match.matchType == T9MatchType.PHONE_NUMBER_MATCH
 
@@ -475,7 +606,7 @@ private fun T9MatchChip(
         val name = contact.displayName
         if (!isPhoneMatch && match.highlightStart >= 0 && match.highlightLength > 0 && match.highlightStart + match.highlightLength <= name.length) {
             append(name.substring(0, match.highlightStart))
-            withStyle(SpanStyle(color = ViceColors.SunsetPeach, fontWeight = FontWeight.Bold)) {
+            withStyle(SpanStyle(color = palette.characterPink, fontWeight = FontWeight.Bold)) {
                 append(name.substring(match.highlightStart, match.highlightStart + match.highlightLength))
             }
             append(name.substring(match.highlightStart + match.highlightLength))
@@ -488,7 +619,7 @@ private fun T9MatchChip(
         val phoneStr = match.matchedPhone.number
         if (isPhoneMatch && match.highlightStart >= 0 && match.highlightLength > 0 && match.highlightStart + match.highlightLength <= phoneStr.length) {
             append(phoneStr.substring(0, match.highlightStart))
-            withStyle(SpanStyle(color = ViceColors.SunsetPeach, fontWeight = FontWeight.Bold)) {
+            withStyle(SpanStyle(color = palette.characterPink, fontWeight = FontWeight.Bold)) {
                 append(phoneStr.substring(match.highlightStart, match.highlightStart + match.highlightLength))
             }
             append(phoneStr.substring(match.highlightStart + match.highlightLength))
@@ -499,60 +630,53 @@ private fun T9MatchChip(
 
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(ViceColors.PrimarySurface)
-            .border(0.65.dp, ViceColors.SubtleOutline, RoundedCornerShape(18.dp))
+            .clip(CircleShape)
+            .background(palette.primarySurface)
+            .border(0.5.dp, palette.subtleOutline, CircleShape)
             .clickable { onClick() }
-            .padding(start = 8.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(26.dp)
-                .clip(CircleShape)
-                .background(ViceColors.TwilightViolet),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = contact.displayName.take(1).uppercase(),
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        ContactAvatar(
+            displayName = contact.displayName,
+            photoUri = contact.photoUri,
+            size = 26.dp
+        )
 
         Spacer(modifier = Modifier.width(8.dp))
 
         Column {
             Text(
                 text = annotatedName,
+                fontFamily = NeutralSansFamily,
                 fontSize = 13.sp,
-                color = ViceColors.PrimaryText,
+                color = palette.primaryText,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = annotatedPhone,
+                fontFamily = NeutralSansFamily,
                 fontSize = 11.sp,
-                color = if (isPhoneMatch) ViceColors.PrimaryText else ViceColors.SecondaryText,
+                color = if (isPhoneMatch) palette.primaryText else palette.secondaryText,
                 maxLines = 1
             )
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(6.dp))
 
-                    IconButton(
-                        onClick = onDirectCall,
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        LineIcon(
-                            iconRes = R.drawable.ic_line_call_filled,
-                            contentDescription = "Call ${contact.displayName}",
-                            tint = ViceColors.AnswerCallGreen,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+        IconButton(
+            onClick = onDirectCall,
+            modifier = Modifier.size(32.dp)
+        ) {
+            LineIcon(
+                iconRes = R.drawable.ic_line_call_filled,
+                contentDescription = "Call ${contact.displayName}",
+                tint = palette.callGreen,
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 

@@ -1,11 +1,12 @@
 package com.aura.phone.ui.contacts
 
 import android.Manifest
-import android.content.Context
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.media.RingtoneManager
 import android.net.Uri
+import android.os.Build
 import android.provider.ContactsContract
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,10 +32,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,9 +46,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,21 +72,30 @@ import com.aura.phone.core.contacts.EditableContactPhone
 import com.aura.phone.core.designsystem.components.ContactAvatar
 import com.aura.phone.core.designsystem.components.LineIcon
 import com.aura.phone.core.designsystem.components.SegmentedListItem
-import com.aura.phone.core.designsystem.components.SegmentedSectionLabel
+import com.aura.phone.core.designsystem.components.SheetGroupedSurface
+import com.aura.phone.core.designsystem.components.SheetHairlineDivider
+import com.aura.phone.core.designsystem.components.ViceCircleIconButton
+import com.aura.phone.core.designsystem.components.VicePillButton
 import com.aura.phone.core.designsystem.components.modalTouchBoundary
 import com.aura.phone.core.designsystem.components.safeNavigationAndImePadding
 import com.aura.phone.core.designsystem.theme.EditorialSerifFamily
 import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import com.aura.phone.core.designsystem.theme.NeutralSansFamily
+import com.aura.phone.core.designsystem.theme.ViceColors
+import com.aura.phone.core.designsystem.theme.vicePageBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 
+private val EDITOR_EMOJI_AVATARS = listOf(
+    "🌴", "🕶️", "⚡", "🔥", "🎧", "🚗", "💎", "🌊", "💜", "👑", "🚀", "🎸"
+)
+
 /**
- * Full-screen monochrome contact editor overlay supporting create and in-place editing
- * across device, SIM, and synced accounts using ContactsContract batch operations.
+ * Full-screen contact editor overlay (R13, R16, R17) with R11 photo crop & filter suggestions,
+ * grouped dark-glass field cards, red/green inline add/remove pills, ringtone picker, and
+ * full ContactsContract batch persistence across device, SIM, and synced accounts.
  */
 @Composable
 fun ContactEditorOverlay(
@@ -153,51 +168,67 @@ fun ContactEditorOverlay(
         )
     }
 
-    var phones by remember(initialDraft) {
-        mutableStateOf(initialDraft.phones.ifEmpty { listOf(EditableContactPhone("")) })
-    }
+    var phones by remember(initialDraft) { mutableStateOf(initialDraft.phones) }
     var emails by remember(initialDraft) { mutableStateOf(initialDraft.emails) }
     var company by remember(initialDraft) { mutableStateOf(initialDraft.company) }
     var jobTitle by remember(initialDraft) { mutableStateOf(initialDraft.jobTitle) }
+    var pronouns by remember(initialDraft) { mutableStateOf(initialDraft.pronouns) }
+    var showPronounsField by remember(initialDraft) { mutableStateOf(initialDraft.pronouns.isNotBlank()) }
     var address by remember(initialDraft) { mutableStateOf(initialDraft.address) }
+    var showAddressField by remember(initialDraft) { mutableStateOf(initialDraft.address.isNotBlank()) }
+    var birthday by remember(initialDraft) { mutableStateOf(initialDraft.birthday) }
+    var showBirthdayField by remember(initialDraft) { mutableStateOf(initialDraft.birthday.isNotBlank()) }
+    var customDate by remember(initialDraft) { mutableStateOf(initialDraft.customDate) }
+    var showDateField by remember(initialDraft) { mutableStateOf(initialDraft.customDate.isNotBlank()) }
+    var relatedName by remember(initialDraft) { mutableStateOf(initialDraft.relatedName) }
+    var showRelatedField by remember(initialDraft) { mutableStateOf(initialDraft.relatedName.isNotBlank()) }
+    var socialProfile by remember(initialDraft) { mutableStateOf(initialDraft.socialProfile) }
+    var showSocialField by remember(initialDraft) { mutableStateOf(initialDraft.socialProfile.isNotBlank()) }
+    var instantMessage by remember(initialDraft) { mutableStateOf(initialDraft.instantMessage) }
+    var showImField by remember(initialDraft) { mutableStateOf(initialDraft.instantMessage.isNotBlank()) }
     var notes by remember(initialDraft) { mutableStateOf(initialDraft.notes) }
+    var customRingtoneUri by remember(initialDraft) { mutableStateOf(initialDraft.customRingtoneUri) }
 
     var previewPhotoUri by remember(initialDraft) { mutableStateOf(initialDraft.photoUri) }
     var photoBytes by remember(initialDraft) { mutableStateOf(initialDraft.photoBytes) }
     var removePhoto by remember(initialDraft) { mutableStateOf(false) }
     var showPhotoSourceDialog by remember { mutableStateOf(false) }
+    var showEmojiAvatarDialog by remember { mutableStateOf(false) }
+    var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-
     var isSaving by remember { mutableStateOf(false) }
+
+    val ringtoneLabel = remember(customRingtoneUri) {
+        val raw = customRingtoneUri?.takeIf { it.isNotBlank() } ?: return@remember "Default"
+        runCatching {
+            RingtoneManager.getRingtone(context, Uri.parse(raw))?.getTitle(context)
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Custom"
+    }
+
+    val ringtoneLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val picked: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            customRingtoneUri = picked?.toString()
+        }
+    }
 
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            scope.launch {
-                val compressed = withContext(Dispatchers.IO) { decodeBoundedJpeg(context, uri) }
-                if (compressed != null) {
-                    photoBytes = compressed
-                    previewPhotoUri = uri.toString()
-                    removePhoto = false
-                } else {
-                    Toast.makeText(context, "Could not read selected image", Toast.LENGTH_SHORT).show()
-                }
-            }
+            pendingCropUri = uri
         }
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
         val uri = pendingCameraUri
         if (captured && uri != null) {
-            scope.launch {
-                val compressed = withContext(Dispatchers.IO) { decodeBoundedJpeg(context, uri) }
-                if (compressed != null) {
-                    photoBytes = compressed
-                    previewPhotoUri = uri.toString()
-                    removePhoto = false
-                } else {
-                    Toast.makeText(context, "Could not process captured photo", Toast.LENGTH_SHORT).show()
-                }
-            }
+            pendingCropUri = uri
         }
     }
 
@@ -206,7 +237,8 @@ fun ContactEditorOverlay(
             surname.isNotBlank() ||
             nickname.isNotBlank() ||
             company.isNotBlank() ||
-            phones.any { it.number.isNotBlank() }
+            phones.any { it.number.isNotBlank() } ||
+            emails.any { it.address.isNotBlank() }
         )
 
     fun performSave() {
@@ -235,9 +267,16 @@ fun ContactEditorOverlay(
             jobTitle = jobTitle.trim(),
             address = address.trim(),
             notes = notes.trim(),
+            pronouns = pronouns.trim(),
+            birthday = birthday.trim(),
+            customDate = customDate.trim(),
+            relatedName = relatedName.trim(),
+            socialProfile = socialProfile.trim(),
+            instantMessage = instantMessage.trim(),
             photoUri = previewPhotoUri,
             photoBytes = photoBytes,
-            removePhoto = removePhoto
+            removePhoto = removePhoto,
+            customRingtoneUri = customRingtoneUri
         )
         scope.launch {
             val savedId: Long? = if (isEditing) {
@@ -259,313 +298,491 @@ fun ContactEditorOverlay(
         }
     }
 
-    val predictiveBackMod = com.aura.phone.ui.navigation.rememberPredictiveBackModifier(enabled = true) {
-        if (!isSaving) onDismiss()
+    val predictiveBackMod = com.aura.phone.ui.navigation.rememberPredictiveBackModifier(enabled = !isSaving) {
+        if (pendingCropUri != null) {
+            pendingCropUri = null
+        } else if (!isSaving) {
+            onDismiss()
+        }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .modalTouchBoundary()
             .then(predictiveBackMod)
-            .background(palette.background)
-            .statusBarsPadding()
-            .safeNavigationAndImePadding()
+            .vicePageBackground()
     ) {
-        // Header Bar
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .fillMaxSize()
+                .statusBarsPadding()
+                .safeNavigationAndImePadding()
         ) {
-            IconButton(
-                onClick = { if (!isSaving) onDismiss() },
-                modifier = Modifier.size(48.dp)
-            ) {
-                LineIcon(R.drawable.ic_line_close, contentDescription = "Close editor", tint = palette.primaryText)
-            }
-            Text(
-                text = if (isEditing) "Edit contact" else "New contact",
-                fontFamily = EditorialSerifFamily,
-                fontSize = 22.sp,
-                color = palette.primaryText,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Box(
+            // R13 Header Bar: Close circle — Title — Pink Save/Done pill
+            Row(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (canSave) palette.primaryText else palette.secondarySurface)
-                    .clickable(enabled = canSave, role = Role.Button) { performSave() }
-                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                ViceCircleIconButton(
+                    iconRes = R.drawable.ic_line_close,
+                    contentDescription = "Close editor",
+                    visualSize = 40.dp,
+                    onClick = { if (!isSaving) onDismiss() }
+                )
                 Text(
-                    text = if (isSaving) "Saving..." else "Save",
-                    fontFamily = NeutralSansFamily,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (canSave) palette.background else palette.tertiaryText
+                    text = if (isEditing) "Edit contact" else "New Contact",
+                    fontFamily = EditorialSerifFamily,
+                    fontSize = 21.sp,
+                    color = palette.primaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                VicePillButton(
+                    label = if (isSaving) "Saving…" else "Save",
+                    enabled = canSave,
+                    containerColor = if (canSave) palette.characterPink else palette.secondarySurface,
+                    contentColor = if (canSave) palette.background else palette.tertiaryText,
+                    showBorder = false,
+                    onClick = { performSave() }
                 )
             }
-        }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Avatar Picker + Save Location Account Selector
-            item(key = "avatar_and_account") {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(92.dp)
-                            .clip(CircleShape)
-                            .background(palette.secondarySurface)
-                            .border(1.dp, palette.subtleOutline, CircleShape)
-                            .clickable(role = Role.Button) { showPhotoSourceDialog = true },
-                        contentAlignment = Alignment.Center
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // R13 Avatar Stage + Add/Change Photo Pill + Account badge
+                item(key = "avatar_and_account") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        if (!removePhoto && !previewPhotoUri.isNullOrBlank()) {
-                            AsyncImage(
-                                model = previewPhotoUri,
-                                contentDescription = "Contact photo",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize().clip(CircleShape)
-                            )
-                        } else {
-                            ContactAvatar(
-                                displayName = firstName.ifBlank { surname }.ifBlank { "?" },
-                                photoUri = null,
-                                size = 92.dp,
-                                useDotMatrix = false
+                        Box(
+                            modifier = Modifier
+                                .size(104.dp)
+                                .clip(CircleShape)
+                                .background(palette.secondarySurface)
+                                .border(1.dp, palette.subtleOutline, CircleShape)
+                                .clickable(role = Role.Button) { showPhotoSourceDialog = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!removePhoto && !previewPhotoUri.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = previewPhotoUri,
+                                    contentDescription = "Contact photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                )
+                            } else {
+                                ContactAvatar(
+                                    displayName = firstName.ifBlank { surname }.ifBlank { "?" },
+                                    photoUri = null,
+                                    size = 104.dp,
+                                    useDotMatrix = false
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        val hasPhoto = !removePhoto && !previewPhotoUri.isNullOrBlank()
+                        VicePillButton(
+                            label = if (hasPhoto) "Change photo" else "Add Photo",
+                            onClick = { showPhotoSourceDialog = true }
+                        )
+
+                        if (!isEditing && availableAccounts.size > 1) {
+                            Spacer(Modifier.height(12.dp))
+                            SheetGroupedSurface {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(role = Role.Button) { showAccountPicker = true }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Save to", fontFamily = NeutralSansFamily, fontSize = 14.sp, color = palette.secondaryText)
+                                    Text(
+                                        text = "${selectedAccount.label} ›",
+                                        fontFamily = NeutralSansFamily,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = palette.primaryText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        } else if (isEditing) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Account: ${selectedAccount.label}",
+                                fontFamily = NeutralSansFamily,
+                                fontSize = 12.sp,
+                                color = palette.tertiaryText
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = if (!removePhoto && !previewPhotoUri.isNullOrBlank()) "Change photo" else "Add photo",
-                        fontFamily = NeutralSansFamily,
-                        fontSize = 13.sp,
-                        color = palette.secondaryText,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { showPhotoSourceDialog = true }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
+                }
 
-                    if (!isEditing && availableAccounts.size > 1) {
-                        Spacer(Modifier.height(10.dp))
-                        SegmentedListItem(
-                            index = 0,
-                            count = 1,
-                            onClick = { showAccountPicker = true }
+                // R13 Grouped Name & Company Card
+                item(key = "name_fields") {
+                    SheetGroupedSurface {
+                        InlinePillField(
+                            value = firstName,
+                            onValueChange = { firstName = it },
+                            placeholder = "First name"
+                        )
+                        SheetHairlineDivider()
+                        InlinePillField(
+                            value = surname,
+                            onValueChange = { surname = it },
+                            placeholder = "Last name"
+                        )
+                        SheetHairlineDivider()
+                        InlinePillField(
+                            value = company,
+                            onValueChange = { company = it },
+                            placeholder = "Company"
+                        )
+                        AnimatedVisibility(visible = showMoreNameFields) {
+                            Column {
+                                SheetHairlineDivider()
+                                InlinePillField(value = prefix, onValueChange = { prefix = it }, placeholder = "Prefix")
+                                SheetHairlineDivider()
+                                InlinePillField(value = middleName, onValueChange = { middleName = it }, placeholder = "Middle name")
+                                SheetHairlineDivider()
+                                InlinePillField(value = suffix, onValueChange = { suffix = it }, placeholder = "Suffix")
+                                SheetHairlineDivider()
+                                InlinePillField(value = nickname, onValueChange = { nickname = it }, placeholder = "Nickname")
+                                SheetHairlineDivider()
+                                InlinePillField(value = jobTitle, onValueChange = { jobTitle = it }, placeholder = "Job title")
+                            }
+                        }
+                        SheetHairlineDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button) { showMoreNameFields = !showMoreNameFields }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            Text(
+                                text = if (showMoreNameFields) "Hide extra name fields" else "Prefix, middle, suffix, title",
+                                fontFamily = NeutralSansFamily,
+                                fontSize = 13.5.sp,
+                                color = palette.oceanAqua
+                            )
+                            LineIcon(
+                                iconRes = if (showMoreNameFields) R.drawable.ic_line_chevron_up else R.drawable.ic_line_chevron_down,
+                                contentDescription = null,
+                                tint = palette.oceanAqua,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                // R13/R16 Phone Numbers Card (Red (-) remove + type label + green (+) add phone)
+                item(key = "phone_fields") {
+                    SheetGroupedSurface {
+                        phones.forEachIndexed { idx, entry ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    .heightIn(min = 52.dp)
+                                    .padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Save to", fontFamily = NeutralSansFamily, fontSize = 14.sp, color = palette.secondaryText)
+                                EditorCircleMinusButton(
+                                    contentDescription = "Remove phone",
+                                    onClick = { phones = phones.toMutableList().also { it.removeAt(idx) } }
+                                )
+                                Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = selectedAccount.label,
+                                    text = "${phoneTypeLabel(entry.type).lowercase()} ›",
                                     fontFamily = NeutralSansFamily,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = palette.primaryText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = palette.characterPink,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            val nextType = cyclePhoneType(entry.type)
+                                            phones = phones.toMutableList().also { it[idx] = entry.copy(type = nextType) }
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 8.dp)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .padding(horizontal = 8.dp)
+                                        .width(0.75.dp)
+                                        .height(22.dp)
+                                        .background(palette.subtleOutline)
+                                )
+                                BareInlineField(
+                                    value = entry.number,
+                                    onValueChange = { newVal ->
+                                        phones = phones.toMutableList().also { it[idx] = entry.copy(number = newVal) }
+                                    },
+                                    placeholder = "Phone",
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
+                            SheetHairlineDivider()
                         }
-                    } else if (isEditing) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Account: ${selectedAccount.label}",
-                            fontFamily = NeutralSansFamily,
-                            fontSize = 12.sp,
-                            color = palette.tertiaryText
-                        )
-                    }
-                }
-            }
-
-            // Name Fields
-            item(key = "name_fields") {
-                SegmentedSectionLabel("Name")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EditorTextField(
-                        value = firstName,
-                        onValueChange = { firstName = it },
-                        label = "First name"
-                    )
-                    EditorTextField(
-                        value = surname,
-                        onValueChange = { surname = it },
-                        label = "Surname"
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { showMoreNameFields = !showMoreNameFields }
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LineIcon(
-                            iconRes = if (showMoreNameFields) R.drawable.ic_line_chevron_up else R.drawable.ic_line_chevron_down,
-                            contentDescription = null,
-                            tint = palette.secondaryText,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (showMoreNameFields) "Hide extra name fields" else "Prefix, middle, suffix, nickname",
-                            fontFamily = NeutralSansFamily,
-                            fontSize = 13.sp,
-                            color = palette.secondaryText
-                        )
-                    }
-                    AnimatedVisibility(visible = showMoreNameFields) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            EditorTextField(value = prefix, onValueChange = { prefix = it }, label = "Prefix")
-                            EditorTextField(value = middleName, onValueChange = { middleName = it }, label = "Middle name")
-                            EditorTextField(value = suffix, onValueChange = { suffix = it }, label = "Suffix")
-                            EditorTextField(value = nickname, onValueChange = { nickname = it }, label = "Nickname")
+                        EditorAddPlusRow(label = "add phone") {
+                            phones = phones + EditableContactPhone("")
                         }
                     }
                 }
-            }
 
-            // Phone Numbers
-            item(key = "phone_fields") {
-                SegmentedSectionLabel("Phone numbers")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    phones.forEachIndexed { idx, entry ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
+                // R13/R16 Emails Card
+                item(key = "email_fields") {
+                    SheetGroupedSurface {
+                        emails.forEachIndexed { idx, entry ->
+                            Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(palette.primarySurface)
-                                    .border(0.75.dp, palette.subtleOutline, RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        val nextType = cyclePhoneType(entry.type)
-                                        phones = phones.toMutableList().also {
-                                            it[idx] = entry.copy(type = nextType)
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                EditorCircleMinusButton(
+                                    contentDescription = "Remove email",
+                                    onClick = { emails = emails.toMutableList().also { it.removeAt(idx) } }
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "${emailTypeLabel(entry.type).lowercase()} ›",
+                                    fontFamily = NeutralSansFamily,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = palette.characterPink,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            val nextType = cycleEmailType(entry.type)
+                                            emails = emails.toMutableList().also { it[idx] = entry.copy(type = nextType) }
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 8.dp)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .padding(horizontal = 8.dp)
+                                        .width(0.75.dp)
+                                        .height(22.dp)
+                                        .background(palette.subtleOutline)
+                                )
+                                BareInlineField(
+                                    value = entry.address,
+                                    onValueChange = { newVal ->
+                                        emails = emails.toMutableList().also { it[idx] = entry.copy(address = newVal) }
+                                    },
+                                    placeholder = "Email",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            SheetHairlineDivider()
+                        }
+                        EditorAddPlusRow(label = "add email") {
+                            emails = emails + EditableContactEmail("")
+                        }
+                    }
+                }
+
+                // R16 Pronouns Row Card
+                item(key = "pronouns_card") {
+                    SheetGroupedSurface {
+                        if (showPronounsField) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                EditorCircleMinusButton(
+                                    contentDescription = "Remove pronouns",
+                                    onClick = {
+                                        pronouns = ""
+                                        showPronounsField = false
+                                    }
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                BareInlineField(
+                                    value = pronouns,
+                                    onValueChange = { pronouns = it },
+                                    placeholder = "Pronouns (e.g. they/them)",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        } else {
+                            EditorAddPlusRow(label = "add pronouns") { showPronounsField = true }
+                        }
+                    }
+                }
+
+                // R16 Ringtone Card
+                item(key = "ringtone_card") {
+                    SheetGroupedSurface {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clickable(role = Role.Button) {
+                                    val pickerIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE)
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                                        customRingtoneUri?.takeIf { it.isNotBlank() }?.let { raw ->
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(raw))
                                         }
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 15.dp)
-                            ) {
-                                Text(
-                                    text = phoneTypeLabel(entry.type),
-                                    fontFamily = NeutralSansFamily,
-                                    fontSize = 13.sp,
-                                    color = palette.primaryText
-                                )
-                            }
-                            EditorTextField(
-                                value = entry.number,
-                                onValueChange = { newVal ->
-                                    phones = phones.toMutableList().also {
-                                        it[idx] = entry.copy(number = newVal)
+                                    runCatching { ringtoneLauncher.launch(pickerIntent) }.onFailure {
+                                        Toast.makeText(context, "Unable to open ringtone picker", Toast.LENGTH_SHORT).show()
                                     }
-                                },
-                                label = "Phone",
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (phones.size > 1) {
-                                IconButton(onClick = {
-                                    phones = phones.toMutableList().also { it.removeAt(idx) }
-                                }) {
-                                    LineIcon(R.drawable.ic_line_delete, contentDescription = "Remove phone", tint = palette.secondaryText)
                                 }
-                            }
-                        }
-                    }
-                    AddRowChip("Add phone number") {
-                        phones = phones + EditableContactPhone("")
-                    }
-                }
-            }
-
-            // Emails
-            item(key = "email_fields") {
-                SegmentedSectionLabel("Email")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    emails.forEachIndexed { idx, entry ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(palette.primarySurface)
-                                    .border(0.75.dp, palette.subtleOutline, RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        val nextType = cycleEmailType(entry.type)
-                                        emails = emails.toMutableList().also {
-                                            it[idx] = entry.copy(type = nextType)
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 15.dp)
-                            ) {
-                                Text(
-                                    text = emailTypeLabel(entry.type),
-                                    fontFamily = NeutralSansFamily,
-                                    fontSize = 13.sp,
-                                    color = palette.primaryText
-                                )
-                            }
-                            EditorTextField(
-                                value = entry.address,
-                                onValueChange = { newVal ->
-                                    emails = emails.toMutableList().also {
-                                        it[idx] = entry.copy(address = newVal)
-                                    }
-                                },
-                                label = "Email",
-                                modifier = Modifier.weight(1f)
+                            Text(
+                                text = "Ringtone",
+                                fontFamily = NeutralSansFamily,
+                                fontSize = 15.sp,
+                                color = palette.primaryText
                             )
-                            IconButton(onClick = {
-                                emails = emails.toMutableList().also { it.removeAt(idx) }
-                            }) {
-                                LineIcon(R.drawable.ic_line_delete, contentDescription = "Remove email", tint = palette.secondaryText)
-                            }
+                            Text(
+                                text = "$ringtoneLabel ›",
+                                fontFamily = NeutralSansFamily,
+                                fontSize = 14.5.sp,
+                                color = palette.secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                    AddRowChip("Add email") {
-                        emails = emails + EditableContactEmail("")
+                }
+
+                // R16/R17 Extended Fields: Address, Birthday, Date, Related Name, Social Profile, Instant Message
+                item(key = "extended_fields") {
+                    SheetGroupedSurface {
+                        ExpandableContactDataRow(
+                            expanded = showAddressField,
+                            addLabel = "add address",
+                            placeholder = "Street, City, Postal Code",
+                            value = address,
+                            onValueChange = { address = it },
+                            onAdd = { showAddressField = true },
+                            onRemove = {
+                                address = ""
+                                showAddressField = false
+                            },
+                            singleLine = false
+                        )
+                        SheetHairlineDivider()
+                        ExpandableContactDataRow(
+                            expanded = showBirthdayField,
+                            addLabel = "add birthday",
+                            placeholder = "Birthday (YYYY-MM-DD)",
+                            value = birthday,
+                            onValueChange = { birthday = it },
+                            onAdd = { showBirthdayField = true },
+                            onRemove = {
+                                birthday = ""
+                                showBirthdayField = false
+                            }
+                        )
+                        SheetHairlineDivider()
+                        ExpandableContactDataRow(
+                            expanded = showDateField,
+                            addLabel = "add date",
+                            placeholder = "Anniversary or date (YYYY-MM-DD)",
+                            value = customDate,
+                            onValueChange = { customDate = it },
+                            onAdd = { showDateField = true },
+                            onRemove = {
+                                customDate = ""
+                                showDateField = false
+                            }
+                        )
+                        SheetHairlineDivider()
+                        ExpandableContactDataRow(
+                            expanded = showRelatedField,
+                            addLabel = "add related name",
+                            placeholder = "Related person name",
+                            value = relatedName,
+                            onValueChange = { relatedName = it },
+                            onAdd = { showRelatedField = true },
+                            onRemove = {
+                                relatedName = ""
+                                showRelatedField = false
+                            }
+                        )
+                        SheetHairlineDivider()
+                        ExpandableContactDataRow(
+                            expanded = showSocialField,
+                            addLabel = "add social profile",
+                            placeholder = "Profile URL or handle",
+                            value = socialProfile,
+                            onValueChange = { socialProfile = it },
+                            onAdd = { showSocialField = true },
+                            onRemove = {
+                                socialProfile = ""
+                                showSocialField = false
+                            }
+                        )
+                        SheetHairlineDivider()
+                        ExpandableContactDataRow(
+                            expanded = showImField,
+                            addLabel = "add instant message",
+                            placeholder = "Instant message handle",
+                            value = instantMessage,
+                            onValueChange = { instantMessage = it },
+                            onAdd = { showImField = true },
+                            onRemove = {
+                                instantMessage = ""
+                                showImField = false
+                            }
+                        )
                     }
                 }
-            }
 
-            // Organization, Address & Notes
-            item(key = "extra_fields") {
-                SegmentedSectionLabel("Details")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EditorTextField(value = company, onValueChange = { company = it }, label = "Company")
-                    EditorTextField(value = jobTitle, onValueChange = { jobTitle = it }, label = "Job title")
-                    EditorTextField(value = address, onValueChange = { address = it }, label = "Address", singleLine = false)
-                    EditorTextField(value = notes, onValueChange = { notes = it }, label = "Notes", singleLine = false)
+                // R17 Notes Card
+                item(key = "notes_card") {
+                    SheetGroupedSurface {
+                        InlinePillField(
+                            value = notes,
+                            onValueChange = { notes = it },
+                            placeholder = "Notes",
+                            singleLine = false
+                        )
+                    }
+                    Spacer(Modifier.height(24.dp))
                 }
-                Spacer(Modifier.height(24.dp))
             }
+        }
+
+        // R11 Full-Screen Photo Crop + Suggestions Overlay
+        pendingCropUri?.let { cropUri ->
+            ContactPhotoCropFilterSheet(
+                imageUri = cropUri,
+                onDismiss = { pendingCropUri = null },
+                onChosen = { chosenBytes, previewOut ->
+                    photoBytes = chosenBytes
+                    previewPhotoUri = previewOut ?: cropUri.toString()
+                    removePhoto = false
+                    pendingCropUri = null
+                }
+            )
         }
     }
 
@@ -591,7 +808,7 @@ fun ContactEditorOverlay(
                             ) {
                                 Text(opt.label, fontFamily = NeutralSansFamily, fontSize = 14.sp, color = palette.primaryText)
                                 if (opt == selectedAccount) {
-                                    Text("Active", fontFamily = NeutralSansFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primaryText)
+                                    Text("Active", fontFamily = NeutralSansFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.characterPink)
                                 }
                             }
                         }
@@ -607,14 +824,14 @@ fun ContactEditorOverlay(
     }
 
     if (showPhotoSourceDialog) {
+        val hasExisting = !removePhoto && !previewPhotoUri.isNullOrBlank()
+        val count = if (hasExisting) 4 else 3
         AlertDialog(
             onDismissRequest = { showPhotoSourceDialog = false },
             containerColor = palette.bottomSheet,
             title = { Text("Contact photo", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val hasExisting = !removePhoto && !previewPhotoUri.isNullOrBlank()
-                    val count = if (hasExisting) 3 else 2
                     SegmentedListItem(
                         index = 0,
                         count = count,
@@ -647,9 +864,23 @@ fun ContactEditorOverlay(
                             Text("Take photo", fontFamily = NeutralSansFamily, fontSize = 14.sp, color = palette.primaryText)
                         }
                     }
+                    SegmentedListItem(
+                        index = 2,
+                        count = count,
+                        onClick = {
+                            showPhotoSourceDialog = false
+                            showEmojiAvatarDialog = true
+                        }
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            LineIcon(R.drawable.ic_line_style, contentDescription = null, tint = palette.characterPink, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text("Choose emoji avatar", fontFamily = NeutralSansFamily, fontSize = 14.sp, color = palette.primaryText)
+                        }
+                    }
                     if (hasExisting) {
                         SegmentedListItem(
-                            index = 2,
+                            index = 3,
                             count = count,
                             onClick = {
                                 showPhotoSourceDialog = false
@@ -674,50 +905,209 @@ fun ContactEditorOverlay(
             }
         )
     }
+
+    if (showEmojiAvatarDialog) {
+        AlertDialog(
+            onDismissRequest = { showEmojiAvatarDialog = false },
+            containerColor = palette.bottomSheet,
+            title = { Text("Choose emoji avatar", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EDITOR_EMOJI_AVATARS.chunked(4).forEach { rowEmojis ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            rowEmojis.forEach { emoji ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.secondarySurface)
+                                        .border(0.75.dp, palette.subtleOutline, CircleShape)
+                                        .clickable(role = Role.Button) {
+                                            showEmojiAvatarDialog = false
+                                            val bgArgb = ViceColors.DeepTwilightIndigo.toArgb()
+                                            scope.launch {
+                                                val (bytes, uriOut) = withContext(Dispatchers.Default) {
+                                                    renderTextBadgeAvatarJpeg(context, emoji, bgArgb, fontSizePx = 260f)
+                                                }
+                                                photoBytes = bytes
+                                                previewPhotoUri = uriOut
+                                                removePhoto = false
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(emoji, fontSize = 24.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showEmojiAvatarDialog = false }) {
+                    Text("Cancel", color = palette.secondaryText)
+                }
+            }
+        )
+    }
 }
 
 @Composable
-private fun EditorTextField(
+private fun InlinePillField(
     value: String,
     onValueChange: (String) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
+    placeholder: String,
     singleLine: Boolean = true
 ) {
-    val palette = LocalAuraPalette.current
-    OutlinedTextField(
+    BareInlineField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label, color = palette.secondaryText) },
+        placeholder = placeholder,
         singleLine = singleLine,
-        shape = RoundedCornerShape(14.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = palette.primaryText,
-            unfocusedTextColor = palette.primaryText,
-            focusedBorderColor = palette.primaryText,
-            unfocusedBorderColor = palette.subtleOutline,
-            focusedContainerColor = palette.primarySurface,
-            unfocusedContainerColor = palette.primarySurface
-        ),
-        modifier = modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (singleLine) 50.dp else 72.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     )
 }
 
 @Composable
-private fun AddRowChip(label: String, onClick: () -> Unit) {
+private fun BareInlineField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true
+) {
+    val palette = LocalAuraPalette.current
+    Box(
+        modifier = modifier,
+        contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
+    ) {
+        if (value.isEmpty()) {
+            Text(
+                text = placeholder,
+                fontFamily = NeutralSansFamily,
+                fontSize = 15.5.sp,
+                color = palette.tertiaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = singleLine,
+            textStyle = TextStyle(
+                fontFamily = NeutralSansFamily,
+                fontSize = 15.5.sp,
+                color = palette.primaryText
+            ),
+            cursorBrush = SolidColor(palette.characterPink),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun EditorCircleMinusButton(
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    val palette = LocalAuraPalette.current
+    Box(
+        modifier = Modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(palette.missedCallRed)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(10.dp)
+                .height(2.dp)
+                .background(Color.White, CircleShape)
+        )
+    }
+}
+
+@Composable
+private fun EditorAddPlusRow(
+    label: String,
+    onClick: () -> Unit
+) {
     val palette = LocalAuraPalette.current
     Row(
         modifier = Modifier
-            .clip(CircleShape)
-            .background(palette.primarySurface)
-            .border(0.75.dp, palette.subtleOutline, CircleShape)
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        LineIcon(R.drawable.ic_line_add, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, fontFamily = NeutralSansFamily, fontSize = 13.sp, color = palette.primaryText)
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(palette.callGreen),
+            contentAlignment = Alignment.Center
+        ) {
+            LineIcon(
+                iconRes = R.drawable.ic_line_add,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(13.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            fontFamily = NeutralSansFamily,
+            fontSize = 15.sp,
+            color = palette.primaryText
+        )
+    }
+}
+
+@Composable
+private fun ExpandableContactDataRow(
+    expanded: Boolean,
+    addLabel: String,
+    placeholder: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    onAdd: () -> Unit,
+    onRemove: () -> Unit,
+    singleLine: Boolean = true
+) {
+    if (expanded) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            EditorCircleMinusButton(
+                contentDescription = "Remove $placeholder",
+                onClick = onRemove
+            )
+            Spacer(Modifier.width(10.dp))
+            BareInlineField(
+                value = value,
+                onValueChange = onValueChange,
+                placeholder = placeholder,
+                singleLine = singleLine,
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp)
+            )
+        }
+    } else {
+        EditorAddPlusRow(label = addLabel, onClick = onAdd)
     }
 }
 
@@ -747,40 +1137,4 @@ private fun cycleEmailType(current: Int): Int = when (current) {
     ContactsContract.CommonDataKinds.Email.TYPE_HOME -> ContactsContract.CommonDataKinds.Email.TYPE_WORK
     ContactsContract.CommonDataKinds.Email.TYPE_WORK -> ContactsContract.CommonDataKinds.Email.TYPE_OTHER
     else -> ContactsContract.CommonDataKinds.Email.TYPE_HOME
-}
-
-private fun decodeBoundedJpeg(context: Context, uri: Uri, maxDimPx: Int = 512): ByteArray? {
-    return runCatching {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, bounds)
-        }
-        val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
-        var sample = 1
-        while (maxSide / sample > maxDimPx * 2) {
-            sample *= 2
-        }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, opts)
-        } ?: return@runCatching null
-
-        val scaled = if (decoded.width > maxDimPx || decoded.height > maxDimPx) {
-            val ratio = maxDimPx.toFloat() / maxOf(decoded.width, decoded.height)
-            Bitmap.createScaledBitmap(
-                decoded,
-                (decoded.width * ratio).toInt().coerceAtLeast(1),
-                (decoded.height * ratio).toInt().coerceAtLeast(1),
-                true
-            ).also {
-                if (it !== decoded) decoded.recycle()
-            }
-        } else {
-            decoded
-        }
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 86, out)
-        scaled.recycle()
-        out.toByteArray()
-    }.getOrNull()
 }

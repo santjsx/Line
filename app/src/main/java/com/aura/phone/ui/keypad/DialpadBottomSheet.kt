@@ -934,7 +934,7 @@ private fun SunsetTypeDialpadKey(
     val pressed by interactionSource.collectIsPressedAsState()
     val focused by interactionSource.collectIsFocusedAsState()
     val pressWash by animateColorAsState(
-        targetValue = if (pressed || focused) palette.characterPink.copy(alpha = if (focused) 0.28f else 0.16f) else Color.Transparent,
+        targetValue = if (pressed || focused) palette.interactiveSurface else palette.primarySurface,
         animationSpec = tween(if (reducedMotion) 1 else 80),
         label = "DialpadKeyWash"
     )
@@ -947,8 +947,10 @@ private fun SunsetTypeDialpadKey(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(CircleShape)
             .background(pressWash)
+            .border(0.5.dp, palette.subtleOutline, CircleShape)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,

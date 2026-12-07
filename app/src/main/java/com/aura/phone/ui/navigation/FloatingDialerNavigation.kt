@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -56,12 +58,14 @@ import com.aura.phone.core.designsystem.components.tactilePressScale
 import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import com.aura.phone.core.designsystem.theme.LocalReducedMotion
 import com.aura.phone.core.designsystem.theme.NeutralSansFamily
-import com.aura.phone.core.designsystem.theme.ViceColors
-import com.aura.phone.core.designsystem.theme.ViceGradients
+import com.aura.phone.core.settings.RecentsLayoutMode
 
 enum class MainDestination(val label: String) {
-    RECENTS("Recent"),
-    CONTACTS("Contacts")
+    RECENTS("Recents"),
+    CONTACTS("Contacts"),
+    FAVOURITES("Favourites"),
+    KEYPAD("Keypad"),
+    VOICEMAIL("Voicemail")
 }
 
 internal enum class MainBackResolution {
@@ -144,7 +148,8 @@ fun FloatingDialerNavigation(
     onSelectDestination: (MainDestination) -> Unit,
     onOpenDialpad: () -> Unit,
     onOpenSearch: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    layoutMode: RecentsLayoutMode = RecentsLayoutMode.CLASSIC
 ) {
     val palette = LocalAuraPalette.current
     val reducedMotion = LocalReducedMotion.current
@@ -157,66 +162,50 @@ fun FloatingDialerNavigation(
         )
     }
 
+    val navTabs = remember(layoutMode) {
+        when (layoutMode) {
+            RecentsLayoutMode.CLASSIC -> listOf(
+                MainDestination.FAVOURITES to "Favourites",
+                MainDestination.RECENTS to "Recent",
+                MainDestination.CONTACTS to "Contacts",
+                MainDestination.KEYPAD to "Keypad",
+                MainDestination.VOICEMAIL to "Voicemail"
+            )
+            RecentsLayoutMode.UNIFIED -> listOf(
+                MainDestination.RECENTS to "Calls",
+                MainDestination.CONTACTS to "Contacts",
+                MainDestination.KEYPAD to "Keypad"
+            )
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .background(bottomBackdrop)
     ) {
-        // Unified lightweight floating bar: Dialpad | Recent / Contacts | Search (zero borders)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-                .height(54.dp)
-                .clip(CircleShape)
-                .background(palette.floatingNav)
-                .padding(horizontal = 4.dp, vertical = 4.dp)
-                .testTag("floating_nav_bar"),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Dialpad trigger
-            val dialpadInteraction = remember { MutableInteractionSource() }
-            val dialpadPressed by dialpadInteraction.collectIsPressedAsState()
-            val dialpadBg by animateColorAsState(
-                targetValue = if (dialpadPressed) palette.interactiveSurface else Color.Transparent,
-                animationSpec = tween(if (reducedMotion) 1 else 90),
-                label = "DialpadNavBg"
-            )
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .testTag("nav_dialpad_fab")
-                    .tactilePressScale(dialpadInteraction, reducedMotion, pressedScale = 0.94f, durationMs = 80)
-                    .clip(CircleShape)
-                    .background(dialpadBg)
-                    .clickable(
-                        interactionSource = dialpadInteraction,
-                        indication = null,
-                        onClick = {
-                            if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOpenDialpad()
-                        }
-                    )
-                    .semantics {
-                        contentDescription = "Open dialpad"
-                        role = Role.Button
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                DotGridKeypadIcon(color = palette.primaryText, size = 19.dp)
-            }
-
-            // Center destinations: Recent & Contacts
+            // Floating pill navigation bar matching R01 (5 tabs Classic) / R19 (3 tabs Unified)
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .height(60.dp)
+                    .clip(CircleShape)
+                    .background(palette.floatingNav)
+                    .border(0.5.dp, palette.subtleOutline, CircleShape)
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .testTag("floating_nav_bar"),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MainDestination.entries.forEach { dest ->
+                navTabs.forEach { (dest, label) ->
                     val isSelected = dest == selectedDestination
                     val tabInteraction = remember { MutableInteractionSource() }
                     val pressed by tabInteraction.collectIsPressedAsState()
@@ -231,28 +220,28 @@ fun FloatingDialerNavigation(
                         label = "NavCapsuleColor"
                     )
                     val contentTint by animateColorAsState(
-                        targetValue = if (isSelected) palette.selectedNavText else palette.tertiaryText,
+                        targetValue = if (isSelected) palette.characterPink else palette.primaryText,
                         animationSpec = tween(if (reducedMotion) 1 else 140),
                         label = "NavContentTint"
                     )
-                    val iconRes = when (dest) {
-                        MainDestination.RECENTS -> if (isSelected) R.drawable.ic_line_recent_selected else R.drawable.ic_line_recent
-                        MainDestination.CONTACTS -> if (isSelected) R.drawable.ic_line_contacts_selected else R.drawable.ic_line_contacts
-                    }
 
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
-                            .tactilePressScale(tabInteraction, reducedMotion, pressedScale = 0.97f)
+                            .height(52.dp)
+                            .then(
+                                if (dest == MainDestination.KEYPAD) Modifier.testTag("nav_dialpad_fab")
+                                else Modifier
+                            )
+                            .tactilePressScale(tabInteraction, reducedMotion, pressedScale = 0.96f)
                             .clip(CircleShape)
                             .background(capsuleColor)
                             .clickable(
                                 interactionSource = tabInteraction,
                                 indication = null,
                                 onClick = {
+                                    if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (!isSelected) {
-                                        if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onSelectDestination(dest)
                                     }
                                 }
@@ -260,70 +249,91 @@ fun FloatingDialerNavigation(
                             .semantics {
                                 selected = isSelected
                                 role = Role.Tab
-                                contentDescription = dest.label
+                                contentDescription = label
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 2.dp)
                         ) {
-                            LineIcon(
-                                iconRes = iconRes,
-                                contentDescription = null,
-                                tint = if (isSelected) palette.characterPink else contentTint,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            when (dest) {
+                                MainDestination.KEYPAD -> DotGridKeypadIcon(
+                                    color = contentTint,
+                                    size = 18.dp
+                                )
+                                else -> {
+                                    val iconRes = when (dest) {
+                                        MainDestination.FAVOURITES -> if (isSelected) R.drawable.ic_line_star_filled else R.drawable.ic_line_star
+                                        MainDestination.RECENTS -> if (isSelected) R.drawable.ic_line_recent_selected else R.drawable.ic_line_recent
+                                        MainDestination.CONTACTS -> if (isSelected) R.drawable.ic_line_contacts_selected else R.drawable.ic_line_contacts
+                                        MainDestination.VOICEMAIL -> R.drawable.ic_line_voicemail
+                                        MainDestination.KEYPAD -> R.drawable.ic_line_keypad
+                                    }
+                                    LineIcon(
+                                        iconRes = iconRes,
+                                        contentDescription = null,
+                                        tint = contentTint,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = dest.label,
+                                text = label,
                                 fontFamily = NeutralSansFamily,
-                                fontSize = 13.5.sp,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = contentTint,
-                                maxLines = 1
+                                color = if (isSelected) palette.characterPink else palette.secondaryText,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip
                             )
                         }
                     }
                 }
             }
 
-            // Search trigger
-            val searchInteraction = remember { MutableInteractionSource() }
-            val searchPressed by searchInteraction.collectIsPressedAsState()
-            val searchBg by animateColorAsState(
-                targetValue = if (searchPressed) palette.interactiveSurface else Color.Transparent,
-                animationSpec = tween(if (reducedMotion) 1 else 90),
-                label = "SearchNavBg"
-            )
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .testTag("nav_search_fab")
-                    .tactilePressScale(searchInteraction, reducedMotion, pressedScale = 0.94f, durationMs = 80)
-                    .clip(CircleShape)
-                    .background(searchBg)
-                    .clickable(
-                        interactionSource = searchInteraction,
-                        indication = null,
-                        onClick = {
-                            if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOpenSearch()
-                        }
-                    )
-                    .semantics {
-                        contentDescription = "Search contacts and numbers"
-                        role = Role.Button
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                LineIcon(
-                    iconRes = R.drawable.ic_line_search,
-                    contentDescription = null,
-                    tint = palette.secondaryText,
-                    modifier = Modifier.size(20.dp)
+            // Unified Layout detached circular Search button (matches R19)
+            if (layoutMode == RecentsLayoutMode.UNIFIED) {
+                val searchInteraction = remember { MutableInteractionSource() }
+                val searchPressed by searchInteraction.collectIsPressedAsState()
+                val searchBg by animateColorAsState(
+                    targetValue = if (searchPressed) palette.interactiveSurface else palette.floatingNav,
+                    animationSpec = tween(if (reducedMotion) 1 else 90),
+                    label = "SearchNavBg"
                 )
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .testTag("nav_search_fab")
+                        .tactilePressScale(searchInteraction, reducedMotion, pressedScale = 0.94f, durationMs = 80)
+                        .clip(CircleShape)
+                        .background(searchBg)
+                        .border(0.5.dp, palette.subtleOutline, CircleShape)
+                        .clickable(
+                            interactionSource = searchInteraction,
+                            indication = null,
+                            onClick = {
+                                if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenSearch()
+                            }
+                        )
+                        .semantics {
+                            contentDescription = "Search contacts and numbers"
+                            role = Role.Button
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    LineIcon(
+                        iconRes = R.drawable.ic_line_search,
+                        contentDescription = null,
+                        tint = palette.primaryText,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         }
     }

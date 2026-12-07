@@ -2,6 +2,7 @@ package com.aura.phone.core.designsystem.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -893,6 +894,297 @@ private fun SheetActionRowImpl(
         }
         if (showDividerAfter) {
             SheetHairlineDivider()
+        }
+    }
+}
+
+/**
+ * Reference-proportioned top-bar pill button ("Edit", "Cancel", "Choose", "Customise")
+ * styled with Vice City After Dark tonal surfaces and a full 48dp accessible hit target.
+ */
+@Composable
+fun VicePillButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    emphasized: Boolean = false,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+    showBorder: Boolean = true,
+    contentDescription: String = label
+) {
+    val palette = LocalAuraPalette.current
+    val reducedMotion = LocalReducedMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val container = when {
+        containerColor != null -> if (pressed) containerColor.copy(alpha = 0.85f) else containerColor
+        emphasized && pressed -> palette.characterPink.copy(alpha = 0.85f)
+        emphasized -> palette.characterPink
+        pressed -> palette.interactiveSurface
+        else -> palette.primarySurface
+    }
+    val fg = when {
+        contentColor != null -> contentColor
+        emphasized -> palette.background
+        !enabled -> palette.tertiaryText
+        else -> palette.primaryText
+    }
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .tactilePressScale(interaction, reducedMotion, pressedScale = 0.96f, durationMs = 80)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .clip(CircleShape)
+                .background(container)
+                .then(
+                    if (showBorder) Modifier.border(0.5.dp, palette.subtleOutline, CircleShape)
+                    else Modifier
+                )
+                .padding(horizontal = 16.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                fontFamily = NeutralSansFamily,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = fg,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+/**
+ * Reference-proportioned circular icon button (<, +, X, Check, Filter, Info) with 48dp touch area.
+ */
+@Composable
+fun ViceCircleIconButton(
+    @DrawableRes iconRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    visualSize: Dp = 38.dp,
+    iconSize: Dp = 18.dp,
+    containerColor: Color = LocalAuraPalette.current.primarySurface,
+    iconTint: Color = LocalAuraPalette.current.primaryText,
+    showBorder: Boolean = true
+) {
+    val palette = LocalAuraPalette.current
+    val reducedMotion = LocalReducedMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg = if (pressed) palette.interactiveSurface else containerColor
+    val fg = if (enabled) iconTint else palette.tertiaryText.copy(alpha = 0.45f)
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .tactilePressScale(interaction, reducedMotion, pressedScale = 0.94f, durationMs = 80)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(visualSize)
+                .clip(CircleShape)
+                .background(bg)
+                .then(
+                    if (showBorder) Modifier.border(0.5.dp, palette.subtleOutline, CircleShape)
+                    else Modifier
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            LineIcon(
+                iconRes = iconRes,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+    }
+}
+
+/**
+ * Reference-matched top segmented capsule ("All | Missed", "Avatar | Poster").
+ */
+@Composable
+fun ViceTopSegmentedPill(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalAuraPalette.current
+    val reducedMotion = LocalReducedMotion.current
+    Row(
+        modifier = modifier
+            .heightIn(min = 38.dp)
+            .clip(CircleShape)
+            .background(palette.primarySurface)
+            .border(0.5.dp, palette.subtleOutline, CircleShape)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        options.forEachIndexed { idx, label ->
+            val selected = idx == selectedIndex
+            val pillBg by animateColorAsState(
+                targetValue = if (selected) palette.interactiveSurface else Color.Transparent,
+                animationSpec = tween(if (reducedMotion) 1 else 140),
+                label = "TopSegBg"
+            )
+            val fg by animateColorAsState(
+                targetValue = if (selected) palette.primaryText else palette.secondaryText,
+                animationSpec = tween(if (reducedMotion) 1 else 140),
+                label = "TopSegFg"
+            )
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 32.dp)
+                    .clip(CircleShape)
+                    .background(pillBg)
+                    .clickable(role = Role.Tab) { onSelect(idx) }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    fontFamily = NeutralSansFamily,
+                    fontSize = 13.5.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = fg,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Reference-matched inline rounded search pill (R01, R18) with optional voice mic trigger.
+ * Supports editable mode (inline filtering) or tap-to-open mode when [readOnlyOnClick] is supplied.
+ */
+@Composable
+fun ViceInlineSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String = "Search",
+    modifier: Modifier = Modifier,
+    onVoiceClick: (() -> Unit)? = null,
+    readOnlyOnClick: (() -> Unit)? = null
+) {
+    val palette = LocalAuraPalette.current
+    val shape = CircleShape
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .clip(shape)
+            .background(palette.primarySurface)
+            .border(0.5.dp, palette.subtleOutline, shape)
+            .then(
+                if (readOnlyOnClick != null) {
+                    Modifier.clickable(role = Role.Button, onClick = readOnlyOnClick)
+                } else Modifier
+            )
+            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LineIcon(
+            iconRes = R.drawable.ic_line_search,
+            contentDescription = null,
+            tint = if (query.isNotEmpty()) palette.characterPink else palette.tertiaryText,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (query.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    fontFamily = NeutralSansFamily,
+                    fontSize = 15.sp,
+                    color = palette.tertiaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (readOnlyOnClick == null) {
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontFamily = NeutralSansFamily,
+                        fontSize = 15.sp,
+                        color = palette.primaryText
+                    ),
+                    cursorBrush = SolidColor(palette.accentPeach),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        if (query.isNotEmpty() && readOnlyOnClick == null) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { onQueryChange("") }
+                    .semantics { contentDescription = "Clear search" },
+                contentAlignment = Alignment.Center
+            ) {
+                LineIcon(
+                    iconRes = R.drawable.ic_line_close,
+                    contentDescription = null,
+                    tint = palette.secondaryText,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        } else if (onVoiceClick != null) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onVoiceClick)
+                    .semantics { contentDescription = "Voice search" },
+                contentAlignment = Alignment.Center
+            ) {
+                LineIcon(
+                    iconRes = R.drawable.ic_line_mic,
+                    contentDescription = null,
+                    tint = palette.secondaryText,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.width(8.dp))
         }
     }
 }

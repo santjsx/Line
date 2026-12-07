@@ -94,11 +94,20 @@ fun SearchScreen(
     onEditBeforeCall: (String) -> Unit = {},
     onBlockOrReport: (number: String, reason: String, reportAsSpam: Boolean) -> Unit = { _, _, _ -> },
     recentCallGroups: List<CallGroup> = emptyList(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showContactPhotos: Boolean = true,
+    externalQuery: String? = null,
+    onExternalQueryConsumed: () -> Unit = {}
 ) {
     val palette = LocalAuraPalette.current
     val haptic = LocalHapticFeedback.current
     var query by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(externalQuery) {
+        if (!externalQuery.isNullOrBlank()) {
+            query = externalQuery
+            onExternalQueryConsumed()
+        }
+    }
     var longPressNumberTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var blockReportTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     val focusRequester = remember { FocusRequester() }
@@ -284,6 +293,7 @@ fun SearchScreen(
                                 contact = contact,
                                 query = "",
                                 useDotMatrixAvatars = useDotMatrixAvatars,
+                                showContactPhotos = showContactPhotos,
                                 onSelect = {
                                     keyboardController?.hide()
                                     onSelectContact(contact)
@@ -319,6 +329,7 @@ fun SearchScreen(
                                 entry = recent,
                                 query = "",
                                 useDotMatrixAvatars = useDotMatrixAvatars,
+                                showContactPhotos = showContactPhotos,
                                 onSelect = {
                                     keyboardController?.hide()
                                     if (recent.matchedContact != null) {
@@ -413,6 +424,7 @@ fun SearchScreen(
                             displayPhone = matchedPhone,
                             query = trimmedQuery,
                             useDotMatrixAvatars = useDotMatrixAvatars,
+                            showContactPhotos = showContactPhotos,
                             onSelect = {
                                 keyboardController?.hide()
                                 onSelectContact(contact)
@@ -448,6 +460,7 @@ fun SearchScreen(
                             entry = recent,
                             query = trimmedQuery,
                             useDotMatrixAvatars = useDotMatrixAvatars,
+                            showContactPhotos = showContactPhotos,
                             onSelect = {
                                 keyboardController?.hide()
                                 if (recent.matchedContact != null) {
@@ -512,6 +525,7 @@ private fun SearchContactRow(
     contact: ContactItem,
     query: String,
     useDotMatrixAvatars: Boolean,
+    showContactPhotos: Boolean = true,
     onSelect: () -> Unit,
     onCall: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
@@ -534,7 +548,7 @@ private fun SearchContactRow(
         ) {
             ContactAvatar(
                 displayName = contact.displayName,
-                photoUri = contact.photoUri,
+                photoUri = if (showContactPhotos) contact.photoUri else null,
                 size = 38.dp,
                 useDotMatrix = useDotMatrixAvatars
             )
@@ -593,6 +607,7 @@ private fun SearchRecentRow(
     entry: SearchRecentEntry,
     query: String,
     useDotMatrixAvatars: Boolean,
+    showContactPhotos: Boolean = true,
     onSelect: () -> Unit,
     onCall: () -> Unit,
     onLongClick: () -> Unit
@@ -614,7 +629,7 @@ private fun SearchRecentRow(
         ) {
             ContactAvatar(
                 displayName = entry.displayName,
-                photoUri = entry.photoUri,
+                photoUri = if (showContactPhotos) entry.photoUri else null,
                 size = 38.dp,
                 useDotMatrix = useDotMatrixAvatars
             )

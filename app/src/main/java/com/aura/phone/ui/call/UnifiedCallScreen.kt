@@ -2090,10 +2090,12 @@ private fun ActiveCallControlPanel(
                 }
                 HorizonDivider(color = inkPrimary, modifier = Modifier.padding(bottom = 4.dp))
 
-                DIALPAD_KEYS.forEachIndexed { rowIndex, row ->
+                DIALPAD_KEYS.forEach { row ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         row.forEach { key ->
                             val desc = if (key.letters.isNotBlank()) "${key.digit}, ${key.letters}" else "${key.digit}"
@@ -2105,7 +2107,7 @@ private fun ActiveCallControlPanel(
                             val keyInteraction = remember { MutableInteractionSource() }
                             val keyPressed by keyInteraction.collectIsPressedAsState()
                             val keyBg by animateColorAsState(
-                                targetValue = if (keyPressed) inkPrimary.copy(alpha = 0.14f) else Color.Transparent,
+                                targetValue = if (keyPressed) palette.chipSelectedBg else palette.chipBg.copy(alpha = 0.72f),
                                 animationSpec = tween(durationMillis = if (reducedMotion) 1 else 90),
                                 label = "DtmfHorizonPress"
                             )
@@ -2116,15 +2118,15 @@ private fun ActiveCallControlPanel(
                             )
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
+                                    .size(56.dp)
                                     .testTag(dtmfTag)
                                     .graphicsLayer {
                                         scaleX = keyScale
                                         scaleY = keyScale
                                     }
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(CircleShape)
                                     .background(keyBg)
+                                    .border(0.75.dp, inkPrimary.copy(alpha = 0.14f), CircleShape)
                                     .pointerInput(key.digit, call.id, call.state) {
                                         detectTapGestures(
                                             onPress = {
@@ -2186,9 +2188,6 @@ private fun ActiveCallControlPanel(
                             }
                         }
                     }
-                    if (rowIndex < DIALPAD_KEYS.lastIndex) {
-                        HorizonDivider(color = inkPrimary, modifier = Modifier.alpha(0.45f))
-                    }
                 }
             }
         } else {
@@ -2247,7 +2246,7 @@ private fun ActiveCallControlPanel(
                 )
             }
 
-            // Expanded Horizon Shelf: open borderless extension (keeps End call pinned identically below)
+            // R03 More Call Controls Card: grouped rounded glass surface preserving existing control contracts
             AnimatedVisibility(
                 visible = panelMode == CallPanelMode.EXPANDED,
                 enter = if (reducedMotion) fadeIn(tween(1)) else {
@@ -2257,8 +2256,15 @@ private fun ActiveCallControlPanel(
                     fadeOut(tween(140)) + shrinkVertically(animationSpec = tween(190, easing = FastOutSlowInEasing))
                 }
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HorizonDivider(color = inkPrimary, modifier = Modifier.padding(vertical = 2.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(palette.chipBg.copy(alpha = 0.85f))
+                        .border(0.75.dp, inkPrimary.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly
@@ -2305,7 +2311,7 @@ private fun ActiveCallControlPanel(
                             enabled = false,
                             palette = palette,
                             compact = true,
-                            stateDesc = "Unavailable on this device",
+                            stateDesc = "Blocked by Android OS audio capture restriction",
                             onClick = {},
                             modifier = Modifier.weight(1f)
                         )
@@ -2322,6 +2328,17 @@ private fun ActiveCallControlPanel(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    Text(
+                        text = "Call Recording, Live Translation & Hold Assist require privileged Android system audio permissions not available to user-installed dialers.",
+                        fontFamily = NeutralSansFamily,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = inkSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
                 }
             }
         }
@@ -2508,10 +2525,10 @@ private fun HorizonControlItem(
     val pressed by interactionSource.collectIsPressedAsState()
     val iconWash by animateColorAsState(
         targetValue = when {
-            !enabled -> Color.Transparent
-            selected -> accentTint.copy(alpha = 0.16f)
-            pressed -> palette.inkPrimary.copy(alpha = 0.10f)
-            else -> Color.Transparent
+            !enabled -> palette.chipBg.copy(alpha = 0.25f)
+            selected -> accentTint.copy(alpha = 0.24f)
+            pressed -> palette.chipSelectedBg
+            else -> palette.chipBg.copy(alpha = 0.72f)
         },
         animationSpec = tween(if (reducedMotion) 1 else 140),
         label = "HorizonIconWash"
@@ -2560,9 +2577,14 @@ private fun HorizonControlItem(
     ) {
         Box(
             modifier = Modifier
-                .size(if (compact) 34.dp else 38.dp)
+                .size(if (compact) 42.dp else 52.dp)
                 .clip(CircleShape)
-                .background(iconWash),
+                .background(iconWash)
+                .border(
+                    width = 0.75.dp,
+                    color = if (selected && enabled) accentTint.copy(alpha = 0.55f) else palette.inkPrimary.copy(alpha = 0.12f),
+                    shape = CircleShape
+                ),
             contentAlignment = Alignment.Center
         ) {
             LineIcon(

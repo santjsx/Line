@@ -82,6 +82,7 @@ interface PosterRepository {
     fun getPosterForContact(lookupKey: String): Flow<ContactPoster?>
     fun getGlobalPoster(): Flow<ContactPoster>
     fun resolvePoster(lookupKey: String?): Flow<ContactPoster>
+    fun observeContactPostersByLookupKey(): Flow<Map<String, ContactPoster>> = kotlinx.coroutines.flow.flowOf(emptyMap())
     fun observeCallPoster(query: ContactPosterQuery): Flow<ContactPoster?> =
         if (!query.lookupKey.isNullOrBlank()) {
             getPosterForContact(query.lookupKey)
@@ -200,6 +201,20 @@ class LocalPosterRepository(
         return _postersUpdateSignal.asStateFlow().map {
             ensureCacheLoaded()
             cachedGlobalPoster ?: readStoredPoster(KEY_GLOBAL_POSTER) ?: PosterPresets.VICE_CITY.poster
+        }.flowOn(ioDispatcher)
+    }
+
+    override fun observeContactPostersByLookupKey(): Flow<Map<String, ContactPoster>> {
+        return _postersUpdateSignal.asStateFlow().map {
+            ensureCacheLoaded()
+            val out = LinkedHashMap<String, ContactPoster>()
+            cachedContactPosters.values.forEach { poster ->
+                val key = poster.contactLookupKey?.takeIf { it.isNotBlank() }
+                if (key != null && isPosterRenderable(poster)) {
+                    out[key] = poster
+                }
+            }
+            out
         }.flowOn(ioDispatcher)
     }
 

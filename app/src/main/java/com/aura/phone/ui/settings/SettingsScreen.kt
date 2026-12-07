@@ -95,6 +95,8 @@ internal enum class SettingsSubpage {
     CALL_SETTINGS,
     CALL_ACTIONS,
     CONTACTS_AND_CALLING,
+    CONTACTS_SETTINGS,
+    CONTACTS_ACCOUNTS,
     NAVIGATION_GESTURES,
     SOUND_VIBRATION,
     BACKUP_RESTORE,
@@ -191,6 +193,7 @@ fun SettingsScreen(
                     onNavigateBack = { activeSubpage = null },
                     onOpenPosterStudio = onOpenPosterStudio,
                     onOpenDiagnostics = { activeSubpage = SettingsSubpage.CALL_DIAGNOSTICS },
+                    onOpenSubpage = { activeSubpage = it },
                     onOpenUpdates = {
                         app.otaUpdateManager.checkForUpdates(isManual = true, openPopupOnSuccess = false)
                         activeSubpage = SettingsSubpage.APP_UPDATES
@@ -363,6 +366,12 @@ private fun SettingsMainListContent(
                     },
                     SettingsEntry("Contacts and calling", "Voice caller ID, name format, tap action, dialpad letters", R.drawable.ic_line_accessibility) {
                         onOpenSubpage(SettingsSubpage.CONTACTS_AND_CALLING)
+                    },
+                    SettingsEntry("Contacts & layout", "Classic vs Unified layout, sort & display order, My Info, SIM import", R.drawable.ic_line_contacts) {
+                        onOpenSubpage(SettingsSubpage.CONTACTS_SETTINGS)
+                    },
+                    SettingsEntry("Contacts accounts", "Synced Google/device contact accounts and add account", R.drawable.ic_line_person) {
+                        onOpenSubpage(SettingsSubpage.CONTACTS_ACCOUNTS)
                     }
                 )
             ),

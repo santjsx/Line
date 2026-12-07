@@ -53,6 +53,29 @@ enum class ContactNameFormat(val label: String) {
     SURNAME_FIRST_MIDDLE("Surname First Middle")
 }
 
+enum class RecentsLayoutMode(val label: String) {
+    CLASSIC("Classic"),
+    UNIFIED("Unified")
+}
+
+enum class ContactOrderMode(val label: String) {
+    FIRST_LAST("First, Last"),
+    LAST_FIRST("Last, First")
+}
+
+enum class ShortNameMode(val label: String) {
+    FULL("Off"),
+    FIRST_ONLY("First Name Only"),
+    LAST_ONLY("Last Name Only"),
+    INITIALS("First Name & Initial")
+}
+
+enum class ShareNamePhotoMode(val label: String) {
+    OFF("Off"),
+    CONTACTS_ONLY("Contacts Only"),
+    ALWAYS_ASK("Always Ask")
+}
+
 data class CustomCallThemeConfig(
     val showContactPhoto: Boolean = true,
     val useDotMatrixAvatar: Boolean = true,
@@ -97,7 +120,14 @@ data class AppSettings(
     val contactNameFormat: ContactNameFormat = ContactNameFormat.FIRST_SURNAME,
     val defaultContactAccountName: String = "",
     val defaultContactAccountType: String = "",
-    val hasDefaultContactAccountChoice: Boolean = false
+    val hasDefaultContactAccountChoice: Boolean = false,
+    val recentsLayoutMode: RecentsLayoutMode = RecentsLayoutMode.CLASSIC,
+    val showContactPhotos: Boolean = true,
+    val contactSortOrder: ContactOrderMode = ContactOrderMode.FIRST_LAST,
+    val contactDisplayOrder: ContactOrderMode = ContactOrderMode.FIRST_LAST,
+    val shortNameMode: ShortNameMode = ShortNameMode.FULL,
+    val myInfoContactId: Long? = null,
+    val shareNamePhotoMode: ShareNamePhotoMode = ShareNamePhotoMode.CONTACTS_ONLY
 )
 
 interface SettingsRepository {
@@ -134,6 +164,13 @@ interface SettingsRepository {
     suspend fun setLastUsedTab(tabName: String) {}
     suspend fun setContactNameFormat(format: ContactNameFormat) {}
     suspend fun setDefaultContactAccount(name: String, type: String) {}
+    suspend fun setRecentsLayoutMode(mode: RecentsLayoutMode) {}
+    suspend fun setShowContactPhotos(enabled: Boolean) {}
+    suspend fun setContactSortOrder(order: ContactOrderMode) {}
+    suspend fun setContactDisplayOrder(order: ContactOrderMode) {}
+    suspend fun setShortNameMode(mode: ShortNameMode) {}
+    suspend fun setMyInfoContactId(contactId: Long?) {}
+    suspend fun setShareNamePhotoMode(mode: ShareNamePhotoMode) {}
 }
 
 class LocalSettingsRepository(
@@ -181,6 +218,13 @@ class LocalSettingsRepository(
         private const val KEY_CONTACT_NAME_FORMAT = "contact_name_format"
         private const val KEY_DEFAULT_CONTACT_ACCT_NAME = "default_contact_account_name"
         private const val KEY_DEFAULT_CONTACT_ACCT_TYPE = "default_contact_account_type"
+        private const val KEY_RECENTS_LAYOUT_MODE = "recents_layout_mode"
+        private const val KEY_SHOW_CONTACT_PHOTOS = "show_contact_photos"
+        private const val KEY_CONTACT_SORT_ORDER = "contact_sort_order"
+        private const val KEY_CONTACT_DISPLAY_ORDER = "contact_display_order"
+        private const val KEY_SHORT_NAME_MODE = "short_name_mode"
+        private const val KEY_MY_INFO_CONTACT_ID = "my_info_contact_id"
+        private const val KEY_SHARE_NAME_PHOTO_MODE = "share_name_photo_mode"
     }
 
     private val writeMutex = Mutex()
@@ -251,6 +295,18 @@ class LocalSettingsRepository(
             if (newSettings.hasDefaultContactAccountChoice) {
                 editor.putString(KEY_DEFAULT_CONTACT_ACCT_TYPE, newSettings.defaultContactAccountType)
             }
+            editor
+                .putString(KEY_RECENTS_LAYOUT_MODE, newSettings.recentsLayoutMode.name)
+                .putBoolean(KEY_SHOW_CONTACT_PHOTOS, newSettings.showContactPhotos)
+                .putString(KEY_CONTACT_SORT_ORDER, newSettings.contactSortOrder.name)
+                .putString(KEY_CONTACT_DISPLAY_ORDER, newSettings.contactDisplayOrder.name)
+                .putString(KEY_SHORT_NAME_MODE, newSettings.shortNameMode.name)
+                .putString(KEY_SHARE_NAME_PHOTO_MODE, newSettings.shareNamePhotoMode.name)
+            if (newSettings.myInfoContactId != null) {
+                editor.putLong(KEY_MY_INFO_CONTACT_ID, newSettings.myInfoContactId)
+            } else {
+                editor.remove(KEY_MY_INFO_CONTACT_ID)
+            }
             try {
                 val committed = editor.commit()
                 if (!committed) {
@@ -319,6 +375,13 @@ class LocalSettingsRepository(
             hasDefaultContactAccountChoice = true
         )
     }
+    override suspend fun setRecentsLayoutMode(mode: RecentsLayoutMode) = mutateSettings { it.copy(recentsLayoutMode = mode) }
+    override suspend fun setShowContactPhotos(enabled: Boolean) = mutateSettings { it.copy(showContactPhotos = enabled) }
+    override suspend fun setContactSortOrder(order: ContactOrderMode) = mutateSettings { it.copy(contactSortOrder = order) }
+    override suspend fun setContactDisplayOrder(order: ContactOrderMode) = mutateSettings { it.copy(contactDisplayOrder = order) }
+    override suspend fun setShortNameMode(mode: ShortNameMode) = mutateSettings { it.copy(shortNameMode = mode) }
+    override suspend fun setMyInfoContactId(contactId: Long?) = mutateSettings { it.copy(myInfoContactId = contactId) }
+    override suspend fun setShareNamePhotoMode(mode: ShareNamePhotoMode) = mutateSettings { it.copy(shareNamePhotoMode = mode) }
 
     private fun readSettings(): AppSettings {
         val themeMode = ThemeMode.fromPersisted(prefs.getString(KEY_THEME_MODE, null))
@@ -351,6 +414,45 @@ class LocalSettingsRepository(
                     ?: ContactNameFormat.FIRST_SURNAME.name
             )
         }.getOrDefault(ContactNameFormat.FIRST_SURNAME)
+
+        val recentsLayoutMode = runCatching {
+            RecentsLayoutMode.valueOf(
+                prefs.getString(KEY_RECENTS_LAYOUT_MODE, RecentsLayoutMode.CLASSIC.name)
+                    ?: RecentsLayoutMode.CLASSIC.name
+            )
+        }.getOrDefault(RecentsLayoutMode.CLASSIC)
+
+        val contactSortOrder = runCatching {
+            ContactOrderMode.valueOf(
+                prefs.getString(KEY_CONTACT_SORT_ORDER, ContactOrderMode.FIRST_LAST.name)
+                    ?: ContactOrderMode.FIRST_LAST.name
+            )
+        }.getOrDefault(ContactOrderMode.FIRST_LAST)
+
+        val contactDisplayOrder = runCatching {
+            ContactOrderMode.valueOf(
+                prefs.getString(KEY_CONTACT_DISPLAY_ORDER, ContactOrderMode.FIRST_LAST.name)
+                    ?: ContactOrderMode.FIRST_LAST.name
+            )
+        }.getOrDefault(ContactOrderMode.FIRST_LAST)
+
+        val shortNameMode = runCatching {
+            ShortNameMode.valueOf(
+                prefs.getString(KEY_SHORT_NAME_MODE, ShortNameMode.FULL.name)
+                    ?: ShortNameMode.FULL.name
+            )
+        }.getOrDefault(ShortNameMode.FULL)
+
+        val shareNamePhotoMode = runCatching {
+            ShareNamePhotoMode.valueOf(
+                prefs.getString(KEY_SHARE_NAME_PHOTO_MODE, ShareNamePhotoMode.CONTACTS_ONLY.name)
+                    ?: ShareNamePhotoMode.CONTACTS_ONLY.name
+            )
+        }.getOrDefault(ShareNamePhotoMode.CONTACTS_ONLY)
+
+        val myInfoContactId = if (prefs.contains(KEY_MY_INFO_CONTACT_ID)) {
+            prefs.getLong(KEY_MY_INFO_CONTACT_ID, -1L).takeIf { it > 0L }
+        } else null
 
         return AppSettings(
             simpleMode = prefs.getBoolean(KEY_SIMPLE_MODE, false),
@@ -394,7 +496,14 @@ class LocalSettingsRepository(
             contactNameFormat = contactNameFormat,
             defaultContactAccountName = prefs.getString(KEY_DEFAULT_CONTACT_ACCT_NAME, "") ?: "",
             defaultContactAccountType = prefs.getString(KEY_DEFAULT_CONTACT_ACCT_TYPE, "") ?: "",
-            hasDefaultContactAccountChoice = prefs.contains(KEY_DEFAULT_CONTACT_ACCT_TYPE)
+            hasDefaultContactAccountChoice = prefs.contains(KEY_DEFAULT_CONTACT_ACCT_TYPE),
+            recentsLayoutMode = recentsLayoutMode,
+            showContactPhotos = prefs.getBoolean(KEY_SHOW_CONTACT_PHOTOS, true),
+            contactSortOrder = contactSortOrder,
+            contactDisplayOrder = contactDisplayOrder,
+            shortNameMode = shortNameMode,
+            myInfoContactId = myInfoContactId,
+            shareNamePhotoMode = shareNamePhotoMode
         )
     }
 }

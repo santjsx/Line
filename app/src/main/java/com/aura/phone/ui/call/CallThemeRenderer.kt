@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -622,46 +623,97 @@ fun CallerIdentityStage(
                 .height(cardHeight)
                 .padding(horizontal = 20.dp, vertical = if (effectiveCompact) 10.dp else 14.dp)
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CallStatusHeaderBar(
-                    call = call,
-                    frozenDurationSeconds = frozenDurationSeconds,
-                    timerColor = palette.primaryText,
-                    showHorizonDivider = true
-                )
-
-                // Restrained, un-pulsed avatar focal anchor
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(avatarSize)
-                ) {
-                    ContactAvatar(
-                        displayName = identity.displayName,
-                        photoUri = if (showPhoto) photoUri else null,
-                        size = avatarSize,
-                        useDotMatrix = showDotAvatar,
-                        isUnknownNumber = identity.isUnknownNumber
-                    )
-                }
-
+            if (!call.state.isRinging && call.state != CallState.DISCONNECTED && call.state != CallState.DISCONNECTING) {
+                // R02 / R05 Non-Poster Ongoing / Outgoing Call Header:
+                // Compact horizontal avatar left + timer/calling label above bold name
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (effectiveCompact) 4.dp else 6.dp)
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Top,
+                    horizontalAlignment = Alignment.Start
                 ) {
-                    CallerNameHeadline(
-                        displayName = identity.displayName,
-                        customConfig = customConfig,
-                        fontFamily = nameFontFamily,
-                        ink = palette.primaryText,
-                        compactMode = effectiveCompact,
-                        sizeSp = if (effectiveCompact) 27 else 37,
-                        textAlign = TextAlign.Center
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ContactAvatar(
+                            displayName = identity.displayName,
+                            photoUri = if (showPhoto) photoUri else null,
+                            size = if (effectiveCompact) 50.dp else 58.dp,
+                            useDotMatrix = showDotAvatar,
+                            isUnknownNumber = identity.isUnknownNumber
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            when (call.state) {
+                                CallState.DIALING, CallState.CONNECTING -> {
+                                    Text(
+                                        text = "Calling…",
+                                        fontFamily = NeutralSansFamily,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = palette.secondaryText,
+                                        maxLines = 1
+                                    )
+                                }
+                                CallState.ON_HOLD -> {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "On hold",
+                                            fontFamily = NeutralSansFamily,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = palette.holdAmber,
+                                            maxLines = 1
+                                        )
+                                        CallDurationText(
+                                            call = call,
+                                            frozenDurationSeconds = frozenDurationSeconds,
+                                            textColor = palette.secondaryText
+                                        )
+                                    }
+                                }
+                                CallState.ACTIVE -> {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "On call",
+                                            fontFamily = NeutralSansFamily,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = palette.secondaryText,
+                                            maxLines = 1
+                                        )
+                                        CallDurationText(
+                                            call = call,
+                                            frozenDurationSeconds = frozenDurationSeconds,
+                                            textColor = palette.secondaryText
+                                        )
+                                    }
+                                }
+                                else -> Unit
+                            }
+                            CallerNameHeadline(
+                                displayName = identity.displayName,
+                                customConfig = customConfig,
+                                fontFamily = nameFontFamily,
+                                ink = palette.primaryText,
+                                compactMode = effectiveCompact,
+                                sizeSp = if (effectiveCompact) 24 else 30,
+                                textAlign = TextAlign.Start,
+                                contentAlignment = Alignment.CenterStart
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     if (identity.formattedNumberWithLabel.isNotBlank()) {
                         Text(
@@ -676,7 +728,6 @@ fun CallerIdentityStage(
                                 platformStyle = AuraPlatformTextStyle
                             ),
                             color = palette.secondaryText,
-                            textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -685,20 +736,99 @@ fun CallerIdentityStage(
                     }
 
                     val simText = call.simAccount?.label?.takeIf { it.isNotBlank() }
-                    Box(
-                        modifier = Modifier.height(22.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (simText != null) {
-                            SimChipBadge(label = simText, isLight = false, simAccount = call.simAccount)
-                        }
+                    if (simText != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        SimChipBadge(label = simText, isLight = false, simAccount = call.simAccount)
+                    } else {
+                        Spacer(modifier = Modifier.height(22.dp))
                     }
 
+                    Spacer(modifier = Modifier.height(4.dp))
                     CallSpamNoticeSlot(
                         spamInfo = spamNotice,
                         isLight = false,
-                        centered = true
+                        centered = false
                     )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CallStatusHeaderBar(
+                        call = call,
+                        frozenDurationSeconds = frozenDurationSeconds,
+                        timerColor = palette.primaryText,
+                        showHorizonDivider = true
+                    )
+
+                    // Restrained, un-pulsed avatar focal anchor
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(avatarSize)
+                    ) {
+                        ContactAvatar(
+                            displayName = identity.displayName,
+                            photoUri = if (showPhoto) photoUri else null,
+                            size = avatarSize,
+                            useDotMatrix = showDotAvatar,
+                            isUnknownNumber = identity.isUnknownNumber
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(if (effectiveCompact) 4.dp else 6.dp)
+                    ) {
+                        CallerNameHeadline(
+                            displayName = identity.displayName,
+                            customConfig = customConfig,
+                            fontFamily = nameFontFamily,
+                            ink = palette.primaryText,
+                            compactMode = effectiveCompact,
+                            sizeSp = if (effectiveCompact) 27 else 37,
+                            textAlign = TextAlign.Center
+                        )
+
+                        if (identity.formattedNumberWithLabel.isNotBlank()) {
+                            Text(
+                                text = identity.formattedNumberWithLabel,
+                                style = TextStyle(
+                                    fontFamily = NeutralSansFamily,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 18.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    letterSpacing = 0.2.sp,
+                                    fontFeatureSettings = "tnum",
+                                    platformStyle = AuraPlatformTextStyle
+                                ),
+                                color = palette.secondaryText,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.height(18.dp))
+                        }
+
+                        val simText = call.simAccount?.label?.takeIf { it.isNotBlank() }
+                        Box(
+                            modifier = Modifier.height(22.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (simText != null) {
+                                SimChipBadge(label = simText, isLight = false, simAccount = call.simAccount)
+                            }
+                        }
+
+                        CallSpamNoticeSlot(
+                            spamInfo = spamNotice,
+                            isLight = false,
+                            centered = true
+                        )
+                    }
                 }
             }
         }
@@ -713,13 +843,14 @@ private fun CallerNameHeadline(
     ink: Color,
     @Suppress("UNUSED_PARAMETER") compactMode: Boolean,
     sizeSp: Int,
-    textAlign: TextAlign = TextAlign.Start
+    textAlign: TextAlign = TextAlign.Start,
+    contentAlignment: Alignment = Alignment.Center
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
+        contentAlignment = contentAlignment
     ) {
         val maxWidthPx = with(density) { maxWidth.roundToPx().coerceAtLeast(1) }
         val candidates = remember(sizeSp) {

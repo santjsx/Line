@@ -40,6 +40,7 @@ class CallExtrasRepository(
         private const val KEY_SPEED_DIAL_JSON = "speed_dial_json"
         private const val KEY_DISMISSED_JSON = "dismissed_suggestions_json"
         private const val KEY_QUICK_REPLIES_JSON = "quick_replies_json"
+        private const val KEY_FAVORITE_ORDER_JSON = "favorite_order_json"
         private const val DISMISS_TTL_MILLIS = 7L * 24L * 60L * 60L * 1000L
 
         val DEFAULT_QUICK_REPLIES = listOf(
@@ -81,7 +82,14 @@ class CallExtrasRepository(
             "contactNameFormat" to settings.contactNameFormat.name,
             "defaultContactAccountName" to settings.defaultContactAccountName,
             "defaultContactAccountType" to settings.defaultContactAccountType,
-            "hasDefaultContactAccountChoice" to settings.hasDefaultContactAccountChoice
+            "hasDefaultContactAccountChoice" to settings.hasDefaultContactAccountChoice,
+            "recentsLayoutMode" to settings.recentsLayoutMode.name,
+            "showContactPhotos" to settings.showContactPhotos,
+            "contactSortOrder" to settings.contactSortOrder.name,
+            "contactDisplayOrder" to settings.contactDisplayOrder.name,
+            "shortNameMode" to settings.shortNameMode.name,
+            "myInfoContactId" to settings.myInfoContactId,
+            "shareNamePhotoMode" to settings.shareNamePhotoMode.name
         )
 
         internal fun settingsFromMap(map: Map<String, Any?>, currentSettings: AppSettings): AppSettings {
@@ -127,7 +135,25 @@ class CallExtrasRepository(
                 }.getOrDefault(currentSettings.contactNameFormat),
                 defaultContactAccountName = str("defaultContactAccountName", currentSettings.defaultContactAccountName),
                 defaultContactAccountType = str("defaultContactAccountType", currentSettings.defaultContactAccountType),
-                hasDefaultContactAccountChoice = bool("hasDefaultContactAccountChoice", currentSettings.hasDefaultContactAccountChoice)
+                hasDefaultContactAccountChoice = bool("hasDefaultContactAccountChoice", currentSettings.hasDefaultContactAccountChoice),
+                recentsLayoutMode = runCatching {
+                    RecentsLayoutMode.valueOf(map["recentsLayoutMode"] as? String ?: "")
+                }.getOrDefault(currentSettings.recentsLayoutMode),
+                showContactPhotos = bool("showContactPhotos", currentSettings.showContactPhotos),
+                contactSortOrder = runCatching {
+                    ContactOrderMode.valueOf(map["contactSortOrder"] as? String ?: "")
+                }.getOrDefault(currentSettings.contactSortOrder),
+                contactDisplayOrder = runCatching {
+                    ContactOrderMode.valueOf(map["contactDisplayOrder"] as? String ?: "")
+                }.getOrDefault(currentSettings.contactDisplayOrder),
+                shortNameMode = runCatching {
+                    ShortNameMode.valueOf(map["shortNameMode"] as? String ?: "")
+                }.getOrDefault(currentSettings.shortNameMode),
+                myInfoContactId = (map["myInfoContactId"] as? Number)?.toLong()?.takeIf { it > 0L }
+                    ?: currentSettings.myInfoContactId,
+                shareNamePhotoMode = runCatching {
+                    ShareNamePhotoMode.valueOf(map["shareNamePhotoMode"] as? String ?: "")
+                }.getOrDefault(currentSettings.shareNamePhotoMode)
             )
         }
     }
@@ -143,6 +169,9 @@ class CallExtrasRepository(
 
     private val _quickReplies = MutableStateFlow(readQuickReplies())
     val quickReplies: Flow<List<String>> = _quickReplies.asStateFlow()
+
+    private val _favoriteOrder = MutableStateFlow(readFavoriteOrder())
+    val favoriteOrder: Flow<List<Long>> = _favoriteOrder.asStateFlow()
 
     private val stateLock = Any()
 
@@ -238,6 +267,16 @@ class CallExtrasRepository(
             finalList.forEach { arr.put(it) }
             prefs.edit().putString(KEY_QUICK_REPLIES_JSON, arr.toString()).apply()
             _quickReplies.value = finalList
+        }
+    }
+
+    fun setFavoriteOrder(contactIds: List<Long>) {
+        synchronized(stateLock) {
+            val clean = contactIds.distinct()
+            val arr = JSONArray()
+            clean.forEach { arr.put(it) }
+            prefs.edit().putString(KEY_FAVORITE_ORDER_JSON, arr.toString()).apply()
+            _favoriteOrder.value = clean
         }
     }
 
@@ -427,5 +466,13 @@ class CallExtrasRepository(
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }.ifEmpty { DEFAULT_QUICK_REPLIES }
         }.getOrDefault(DEFAULT_QUICK_REPLIES)
+    }
+
+    private fun readFavoriteOrder(): List<Long> {
+        val raw = prefs.getString(KEY_FAVORITE_ORDER_JSON, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i -> arr.optLong(i, -1L).takeIf { it > 0L } }.distinct()
+        }.getOrDefault(emptyList())
     }
 }

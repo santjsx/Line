@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -92,6 +93,7 @@ import com.aura.phone.core.model.SimAccount
 import com.aura.phone.core.settings.AppSettings
 import com.aura.phone.core.settings.ContactClickAction
 import com.aura.phone.core.settings.DefaultStartTab
+import com.aura.phone.core.settings.RecentsLayoutMode
 import com.aura.phone.core.telecom.PhoneNumberSanitizer
 import com.aura.phone.core.telecom.SpecialCodeDispatchResult
 import com.aura.phone.core.telecom.SpecialCodeDispatcher
@@ -99,7 +101,10 @@ import com.aura.phone.ui.call.CallActivity
 import com.aura.phone.ui.contacts.ContactDirectory
 import com.aura.phone.ui.contacts.ContactsScreen
 import com.aura.phone.ui.contacts.sortDirectoryContacts
+import com.aura.phone.ui.favorites.FavoritesScreen
+import com.aura.phone.ui.favorites.sortFavoritesByPersistedOrder
 import com.aura.phone.ui.keypad.DialpadBottomSheetOverlay
+import com.aura.phone.ui.keypad.KeypadScreen
 import com.aura.phone.ui.keypad.sanitizeDialedInput
 import com.aura.phone.ui.navigation.FloatingDialerNavigation
 import com.aura.phone.ui.navigation.MainBackResolution
@@ -120,6 +125,7 @@ import com.aura.phone.ui.reminders.RemindersBottomSheet
 import com.aura.phone.ui.search.SearchScreen
 import com.aura.phone.ui.settings.SettingsScreen
 import com.aura.phone.ui.spam.SpamShieldScreen
+import com.aura.phone.ui.voicemail.VoicemailScreen
 
 class MainActivity : ComponentActivity() {
 
@@ -179,6 +185,36 @@ class MainActivity : ComponentActivity() {
     private var studioContactId by mutableStateOf<Long?>(null)
     private var studioContactLookupUri by mutableStateOf<String?>(null)
     private var studioContactNumbers by mutableStateOf<List<String>>(emptyList())
+    private var voiceSearchQuery by mutableStateOf<String?>(null)
+    private var openSearchOnVoiceResult by mutableStateOf(false)
+
+    private val voiceSearchLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                voiceSearchQuery = spoken
+                openSearchOnVoiceResult = true
+            }
+        }
+    }
+
+    private fun launchVoiceSearch() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Search calls or contacts")
+        }
+        runCatching {
+            voiceSearchLauncher.launch(intent)
+        }.onFailure {
+            Toast.makeText(this, "Voice search is unavailable on this device", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private val requiredPermissions: Array<String> by lazy {
         buildList {
@@ -288,16 +324,46 @@ class MainActivity : ComponentActivity() {
                 }
                 val hasContactsPerm = Manifest.permission.READ_CONTACTS in providerPermissions
                 val directory = if (hasContactsPerm) {
-                    remember(contactsRepository) {
+                    remember(
+                        contactsRepository,
+                        appSettings.contactSortOrder,
+                        appSettings.contactDisplayOrder,
+                        appSettings.shortNameMode
+                    ) {
                         contactsRepository.getContacts().mapLatest { snapshot ->
-                            withContext(Dispatchers.Default) { ContactDirectory(sortDirectoryContacts(snapshot)) }
+                            withContext(Dispatchers.Default) {
+                                ContactDirectory(
+                                    sortDirectoryContacts(
+                                        contacts = snapshot,
+                                        sortOrder = appSettings.contactSortOrder,
+                                        displayOrder = appSettings.contactDisplayOrder,
+                                        shortNameMode = appSettings.shortNameMode
+                                    )
+                                )
+                            }
                         }
                     }.collectAsState(initial = ContactDirectory.Empty).value
                 } else ContactDirectory.Empty
                 val contacts = directory.contacts
+                val persistedFavoriteOrder by callExtrasRepository.favoriteOrder.collectAsState(initial = emptyList())
+                val orderedFavorites = remember(directory.favorites, persistedFavoriteOrder) {
+                    sortFavoritesByPersistedOrder(directory.favorites, persistedFavoriteOrder)
+                }
+                val postersByLookupKey by remember(posterRepository) {
+                    posterRepository.observeContactPostersByLookupKey()
+                }.collectAsState(initial = emptyMap())
                 var myProfile by remember { mutableStateOf<MyProfileCard?>(null) }
-                LaunchedEffect(contactsRepository, hasContactsPerm) {
-                    myProfile = if (hasContactsPerm) contactsRepository.getMyProfile() else null
+                LaunchedEffect(contactsRepository, hasContactsPerm, appSettings.myInfoContactId, contacts) {
+                    val myInfoContact = appSettings.myInfoContactId?.let { id -> contacts.firstOrNull { it.id == id } }
+                    myProfile = when {
+                        myInfoContact != null -> MyProfileCard(
+                            displayName = myInfoContact.displayName,
+                            photoUri = myInfoContact.photoUri,
+                            phoneNumbers = myInfoContact.phones.mapNotNull { it.number.takeIf(String::isNotBlank) }
+                        )
+                        hasContactsPerm -> contactsRepository.getMyProfile()
+                        else -> null
+                    }
                 }
                 val initialRecentLogs = remember(appSettings.groupSubsequentCalls) {
                     (callLogRepository as? CallLogFastCache)?.peekCallLogs(CallLogFilter.ALL, appSettings.groupSubsequentCalls)
@@ -391,16 +457,29 @@ class MainActivity : ComponentActivity() {
                             currentDestination = when (appSettings.defaultStartTab) {
                                 DefaultStartTab.RECENTS -> MainDestination.RECENTS
                                 DefaultStartTab.CONTACTS -> MainDestination.CONTACTS
-                                DefaultStartTab.LAST_USED -> if (savedTab == MainDestination.CONTACTS.name) {
-                                    MainDestination.CONTACTS
-                                } else {
-                                    MainDestination.RECENTS
-                                }
+                                DefaultStartTab.LAST_USED -> runCatching {
+                                    MainDestination.valueOf(savedTab)
+                                }.getOrDefault(MainDestination.RECENTS)
                             }
                             if (appSettings.openDialpadAtLaunch) {
                                 showDialpad = true
                             }
                         }
+                    }
+                }
+
+                LaunchedEffect(appSettings.recentsLayoutMode, currentDestination) {
+                    if (appSettings.recentsLayoutMode == RecentsLayoutMode.UNIFIED &&
+                        (currentDestination == MainDestination.FAVOURITES || currentDestination == MainDestination.VOICEMAIL)
+                    ) {
+                        currentDestination = MainDestination.RECENTS
+                    }
+                }
+
+                LaunchedEffect(openSearchOnVoiceResult) {
+                    if (openSearchOnVoiceResult) {
+                        openSearchOnVoiceResult = false
+                        showSearchScreen = true
                     }
                 }
 
@@ -712,6 +791,29 @@ class MainActivity : ComponentActivity() {
                                                     pendingContactDetail = match
                                                     currentDestination = MainDestination.CONTACTS
                                                 }
+                                            },
+                                            layoutMode = appSettings.recentsLayoutMode,
+                                            onLayoutModeChange = { newMode ->
+                                                scope.launch { settingsRepository.setRecentsLayoutMode(newMode) }
+                                            },
+                                            showContactPhotos = appSettings.showContactPhotos,
+                                            myProfile = myProfile,
+                                            onOpenMyCard = {
+                                                val matched = appSettings.myInfoContactId?.let { id -> contacts.firstOrNull { it.id == id } }
+                                                if (matched != null) {
+                                                    pendingContactDetail = matched
+                                                    currentDestination = MainDestination.CONTACTS
+                                                } else {
+                                                    currentDestination = MainDestination.CONTACTS
+                                                }
+                                            },
+                                            onOpenSpamShield = { showSpamShield = true },
+                                            onVoiceSearch = { launchVoiceSearch() },
+                                            favoriteContacts = orderedFavorites,
+                                            postersByLookupKey = postersByLookupKey,
+                                            onOpenContact = { contact ->
+                                                pendingContactDetail = contact
+                                                currentDestination = MainDestination.CONTACTS
                                             }
                                         )
                                         MainDestination.CONTACTS -> ContactsScreen(
@@ -754,7 +856,63 @@ class MainActivity : ComponentActivity() {
                                             onOpenContactEditor = { draft ->
                                                 clearDialpadOnEditorSave = false
                                                 contactEditorDraft = draft
+                                            },
+                                            showContactPhotos = appSettings.showContactPhotos,
+                                            onVoiceSearch = { launchVoiceSearch() }
+                                        )
+                                        MainDestination.FAVOURITES -> FavoritesScreen(
+                                            contactsRepository = contactsRepository,
+                                            onCallClick = { num -> makeCall(num, null) },
+                                            allContacts = contacts,
+                                            callExtrasRepository = callExtrasRepository,
+                                            showContactPhotos = appSettings.showContactPhotos,
+                                            useDotMatrixAvatars = appSettings.dotMatrixAvatars,
+                                            applyStatusBarPadding = !hasTopBanner,
+                                            onOpenContactDetail = { contact ->
+                                                pendingContactDetail = contact
+                                                currentDestination = MainDestination.CONTACTS
                                             }
+                                        )
+                                        MainDestination.KEYPAD -> KeypadScreen(
+                                            initialNumber = dialedNumber,
+                                            simAccounts = availableSims,
+                                            t9SearchEngine = t9SearchEngine,
+                                            onPlaceCall = makeCall,
+                                            defaultSimId = appSettings.defaultSimId,
+                                            speedDialSlots = speedDialSlots,
+                                            dialpadTonesEnabled = appSettings.dialpadTones,
+                                            hapticEnabled = appSettings.hapticFeedback,
+                                            hideDialpadLetters = appSettings.hideDialpadLetters,
+                                            onSecretCodeDetected = { secretInput ->
+                                                val res = SpecialCodeDispatcher.dispatch(
+                                                    context = this@MainActivity,
+                                                    rawInput = secretInput,
+                                                    accountHandle = null,
+                                                    isDefaultDialer = roleManagerHelper.isDefaultDialer()
+                                                )
+                                                if (res is SpecialCodeDispatchResult.RequiresDefaultDialer) {
+                                                    roleManagerHelper.requestDefaultDialer(roleLauncher)
+                                                } else if (res is SpecialCodeDispatchResult.Failed) {
+                                                    Toast.makeText(this@MainActivity, res.userMessage, Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            onAddContact = { num ->
+                                                clearDialpadOnEditorSave = true
+                                                contactEditorDraft = com.aura.phone.core.contacts.EditableContactDraft(
+                                                    phones = listOf(com.aura.phone.core.contacts.EditableContactPhone(num))
+                                                )
+                                            }
+                                        )
+                                        MainDestination.VOICEMAIL -> VoicemailScreen(
+                                            customVoicemailNumber = appSettings.customVoicemailNumber,
+                                            isDefaultDialer = isDefaultDialer,
+                                            contactsByKey = directory.phoneIndex,
+                                            onCallVoicemail = { executeCallNow("voicemail", null) },
+                                            onCallNumber = { num -> makeCall(num, null) },
+                                            onSaveVoicemailNumber = { num ->
+                                                scope.launch { settingsRepository.setCustomVoicemailNumber(num) }
+                                            },
+                                            onRequestDefaultDialer = { roleManagerHelper.requestDefaultDialer(roleLauncher) }
                                         )
                                     }
                                 }
@@ -803,6 +961,7 @@ class MainActivity : ComponentActivity() {
                             FloatingDialerNavigation(
                                 selectedDestination = currentDestination,
                                 hapticEnabled = appSettings.hapticFeedback,
+                                layoutMode = appSettings.recentsLayoutMode,
                                 onSelectDestination = { currentDestination = it },
                                 onOpenDialpad = { showDialpad = true },
                                 onOpenSearch = { showSearchScreen = true }
@@ -883,6 +1042,9 @@ class MainActivity : ComponentActivity() {
                                 t9SearchEngine = t9SearchEngine,
                                 hasContactsPermission = hasContactsPerm,
                                 useDotMatrixAvatars = appSettings.dotMatrixAvatars,
+                                showContactPhotos = appSettings.showContactPhotos,
+                                externalQuery = voiceSearchQuery,
+                                onExternalQueryConsumed = { voiceSearchQuery = null },
                                 onCallClick = { num -> makeCall(num, null) },
                                 onSelectContact = { contact ->
                                     showSearchScreen = false

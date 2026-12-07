@@ -41,6 +41,12 @@ data class EditableContactDraft(
     val jobTitle: String = "",
     val address: String = "",
     val notes: String = "",
+    val pronouns: String = "",
+    val birthday: String = "",
+    val customDate: String = "",
+    val relatedName: String = "",
+    val socialProfile: String = "",
+    val instantMessage: String = "",
     val photoUri: String? = null,
     val photoBytes: ByteArray? = null,
     val removePhoto: Boolean = false,
@@ -182,6 +188,12 @@ internal object ContactWriteOperations {
         var jobTitle = ""
         var address = ""
         var notes = ""
+        var pronouns = ""
+        var birthday = ""
+        var customDate = ""
+        var relatedName = ""
+        var socialProfile = ""
+        var instantMessage = ""
 
         val dataSelection = if (rawContactId != null) {
             "${ContactsContract.Data.RAW_CONTACT_ID} = ?"
@@ -200,7 +212,8 @@ internal object ContactWriteOperations {
                     ContactsContract.Data.DATA3,
                     ContactsContract.Data.DATA4,
                     ContactsContract.Data.DATA5,
-                    ContactsContract.Data.DATA6
+                    ContactsContract.Data.DATA6,
+                    ContactsContract.Data.DATA7
                 ),
                 dataSelection,
                 dataArgs,
@@ -214,6 +227,7 @@ internal object ContactWriteOperations {
                     val d4 = cursor.getString(4).orEmpty()
                     val d5 = cursor.getString(5).orEmpty()
                     val d6 = cursor.getString(6).orEmpty()
+                    val d7 = cursor.getString(7).orEmpty()
                     when (mime) {
                         ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE -> {
                             if (firstName.isBlank()) firstName = d2
@@ -221,6 +235,7 @@ internal object ContactWriteOperations {
                             if (prefix.isBlank()) prefix = d4
                             if (middleName.isBlank()) middleName = d5
                             if (suffix.isBlank()) suffix = d6
+                            if (pronouns.isBlank()) pronouns = d7
                         }
                         ContactsContract.CommonDataKinds.Nickname.CONTENT_ITEM_TYPE -> {
                             if (nickname.isBlank()) nickname = d1
@@ -247,6 +262,23 @@ internal object ContactWriteOperations {
                         ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE -> {
                             if (notes.isBlank()) notes = d1
                         }
+                        ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE -> {
+                            val eventType = d2.toIntOrNull()
+                            if (eventType == ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY && birthday.isBlank()) {
+                                birthday = d1
+                            } else if (customDate.isBlank()) {
+                                customDate = d1
+                            }
+                        }
+                        ContactsContract.CommonDataKinds.Relation.CONTENT_ITEM_TYPE -> {
+                            if (relatedName.isBlank()) relatedName = d1
+                        }
+                        ContactsContract.CommonDataKinds.Website.CONTENT_ITEM_TYPE -> {
+                            if (socialProfile.isBlank()) socialProfile = d1
+                        }
+                        ContactsContract.CommonDataKinds.Im.CONTENT_ITEM_TYPE -> {
+                            if (instantMessage.isBlank()) instantMessage = d1
+                        }
                     }
                 }
             }
@@ -272,6 +304,12 @@ internal object ContactWriteOperations {
             jobTitle = jobTitle,
             address = address,
             notes = notes,
+            pronouns = pronouns,
+            birthday = birthday,
+            customDate = customDate,
+            relatedName = relatedName,
+            socialProfile = socialProfile,
+            instantMessage = instantMessage,
             photoUri = photoUri,
             customRingtoneUri = ringtoneUri,
             starred = starred
@@ -344,6 +382,10 @@ internal object ContactWriteOperations {
             add(ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE)
             add(ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE)
             add(ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE)
+            add(ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE)
+            add(ContactsContract.CommonDataKinds.Relation.CONTENT_ITEM_TYPE)
+            add(ContactsContract.CommonDataKinds.Website.CONTENT_ITEM_TYPE)
+            add(ContactsContract.CommonDataKinds.Im.CONTENT_ITEM_TYPE)
             if (draft.removePhoto || draft.photoBytes != null) {
                 add(ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE)
             }
@@ -405,6 +447,34 @@ internal object ContactWriteOperations {
             context.contentResolver.update(uri, values, null, null) > 0
         } catch (e: Exception) {
             Log.e(TAG, "Failed updating ringtone for contact $contactId", e)
+            false
+        }
+    }
+
+    fun updateContactPhoto(context: Context, contactId: Long, photoBytes: ByteArray): Boolean {
+        if (contactId <= 0L || photoBytes.isEmpty()) return false
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return false
+        }
+        val rawId = queryWritableRawContactId(context, contactId) ?: return false
+        val ops = arrayListOf(
+            ContentProviderOperation.newDelete(ContactsContract.Data.CONTENT_URI)
+                .withSelection(
+                    "${ContactsContract.Data.RAW_CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
+                    arrayOf(rawId.toString(), ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE)
+                )
+                .build(),
+            ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValue(ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE)
+                .withValue(ContactsContract.CommonDataKinds.Photo.PHOTO, photoBytes)
+                .build()
+        )
+        return try {
+            context.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed updating photo for contact $contactId", e)
             false
         }
     }
@@ -488,7 +558,8 @@ internal object ContactWriteOperations {
             draft.firstName.isNotBlank() ||
             draft.middleName.isNotBlank() ||
             draft.surname.isNotBlank() ||
-            draft.suffix.isNotBlank()
+            draft.suffix.isNotBlank() ||
+            draft.pronouns.isNotBlank()
         if (hasAnyName) {
             val fullName = formatStructuredName(
                 prefix = draft.prefix,
@@ -505,6 +576,7 @@ internal object ContactWriteOperations {
                     .withValue(ContactsContract.CommonDataKinds.StructuredName.MIDDLE_NAME, draft.middleName.trim())
                     .withValue(ContactsContract.CommonDataKinds.StructuredName.FAMILY_NAME, draft.surname.trim())
                     .withValue(ContactsContract.CommonDataKinds.StructuredName.SUFFIX, draft.suffix.trim())
+                    .withValue(ContactsContract.CommonDataKinds.StructuredName.PHONETIC_GIVEN_NAME, draft.pronouns.trim())
                     .build()
             )
         }
@@ -566,6 +638,53 @@ internal object ContactWriteOperations {
             ops.add(
                 newDataInsert(ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE)
                     .withValue(ContactsContract.CommonDataKinds.Note.NOTE, draft.notes.trim())
+                    .build()
+            )
+        }
+
+        if (draft.birthday.isNotBlank()) {
+            ops.add(
+                newDataInsert(ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Event.START_DATE, draft.birthday.trim())
+                    .withValue(ContactsContract.CommonDataKinds.Event.TYPE, ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY)
+                    .build()
+            )
+        }
+
+        if (draft.customDate.isNotBlank()) {
+            ops.add(
+                newDataInsert(ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Event.START_DATE, draft.customDate.trim())
+                    .withValue(ContactsContract.CommonDataKinds.Event.TYPE, ContactsContract.CommonDataKinds.Event.TYPE_OTHER)
+                    .build()
+            )
+        }
+
+        if (draft.relatedName.isNotBlank()) {
+            ops.add(
+                newDataInsert(ContactsContract.CommonDataKinds.Relation.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Relation.NAME, draft.relatedName.trim())
+                    .withValue(ContactsContract.CommonDataKinds.Relation.TYPE, ContactsContract.CommonDataKinds.Relation.TYPE_RELATIVE)
+                    .build()
+            )
+        }
+
+        if (draft.socialProfile.isNotBlank()) {
+            ops.add(
+                newDataInsert(ContactsContract.CommonDataKinds.Website.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Website.URL, draft.socialProfile.trim())
+                    .withValue(ContactsContract.CommonDataKinds.Website.TYPE, ContactsContract.CommonDataKinds.Website.TYPE_PROFILE)
+                    .build()
+            )
+        }
+
+        if (draft.instantMessage.isNotBlank()) {
+            ops.add(
+                newDataInsert(ContactsContract.CommonDataKinds.Im.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Im.DATA, draft.instantMessage.trim())
+                    .withValue(ContactsContract.CommonDataKinds.Im.TYPE, ContactsContract.CommonDataKinds.Im.TYPE_OTHER)
+                    .withValue(ContactsContract.CommonDataKinds.Im.PROTOCOL, ContactsContract.CommonDataKinds.Im.PROTOCOL_CUSTOM)
+                    .withValue(ContactsContract.CommonDataKinds.Im.CUSTOM_PROTOCOL, "Message")
                     .build()
             )
         }

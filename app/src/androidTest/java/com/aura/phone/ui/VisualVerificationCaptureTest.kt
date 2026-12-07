@@ -450,7 +450,7 @@ class VisualVerificationCaptureTest {
             }
 
             compose.runOnIdle { step = 14 }
-            compose.onNodeWithText("Daniel Brooks").performClick()
+            compose.onNodeWithContentDescription("Info for Daniel Brooks").performClick()
             compose.waitUntil(3000) {
                 compose.onAllNodes(androidx.compose.ui.test.hasText("Call back")).fetchSemanticsNodes().isNotEmpty()
             }

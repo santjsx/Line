@@ -32,7 +32,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -86,16 +91,16 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.phone.AuraApplication
+import com.aura.phone.core.contacts.ContactAppChannel
+import com.aura.phone.core.contacts.ContactChannelResolver
 import com.aura.phone.core.contacts.ContactGroupItem
 import com.aura.phone.core.contacts.ContactsRepository
 import com.aura.phone.core.contacts.MyProfileCard
 import com.aura.phone.core.designsystem.components.BlockOrReportDialog
 import com.aura.phone.core.designsystem.components.ContactAvatar
-import com.aura.phone.core.designsystem.components.EditorialScreenHeader
 import com.aura.phone.core.designsystem.components.LineIcon
 import com.aura.phone.core.designsystem.components.MonochromeMenuItem
 import com.aura.phone.core.designsystem.components.MonochromePopupMenu
@@ -104,9 +109,11 @@ import com.aura.phone.core.designsystem.components.SegmentedListItem
 import com.aura.phone.core.designsystem.components.SegmentedSectionLabel
 import com.aura.phone.core.designsystem.components.SheetActionRow
 import com.aura.phone.core.designsystem.components.SheetCircularAction
-import com.aura.phone.core.designsystem.components.SheetDetailHeader
 import com.aura.phone.core.designsystem.components.SheetGroupedSurface
 import com.aura.phone.core.designsystem.components.SheetHairlineDivider
+import com.aura.phone.core.designsystem.components.ViceCircleIconButton
+import com.aura.phone.core.designsystem.components.ViceInlineSearchBar
+import com.aura.phone.core.designsystem.components.VicePillButton
 import com.aura.phone.core.designsystem.components.blockOrReportNumber
 import com.aura.phone.core.designsystem.components.copyPhoneNumberToClipboard
 import com.aura.phone.core.designsystem.components.modalTouchBoundary
@@ -114,6 +121,7 @@ import com.aura.phone.core.designsystem.theme.AuraPlatformTextStyle
 import com.aura.phone.core.designsystem.theme.BottomSheetTopShape
 import com.aura.phone.core.designsystem.theme.EditorialSerifFamily
 import com.aura.phone.core.designsystem.theme.LocalAuraPalette
+import com.aura.phone.core.designsystem.theme.ManropeDisplayFamily
 import com.aura.phone.core.designsystem.theme.NeutralSansFamily
 import com.aura.phone.core.designsystem.theme.SuggestedCardShape
 import com.aura.phone.core.designsystem.theme.vicePageBackground
@@ -154,7 +162,9 @@ fun ContactsScreen(
     directory: ContactDirectory? = null,
     preloadedMyProfile: MyProfileCard? = null,
     hasPreloadedMyProfile: Boolean = false,
-    preloadedBlockedKeys: Set<String>? = null
+    preloadedBlockedKeys: Set<String>? = null,
+    showContactPhotos: Boolean = true,
+    onVoiceSearch: (() -> Unit)? = null
 ) {
     val palette = LocalAuraPalette.current
     val scope = rememberCoroutineScope()
@@ -324,6 +334,7 @@ fun ContactsScreen(
     var qrTargetContact by remember { mutableStateOf<ContactItem?>(null) }
     var askContactActionTarget by remember { mutableStateOf<ContactItem?>(null) }
     var ringtoneTargetContactId by remember { mutableStateOf<Long?>(null) }
+    var inlineSearchQuery by rememberSaveable { mutableStateOf("") }
 
     val contactsAppSettingsFlow = remember(context) {
         (context.applicationContext as? AuraApplication)?.settingsRepository?.settings
@@ -412,28 +423,62 @@ fun ContactsScreen(
             .vicePageBackground()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Box {
-                EditorialScreenHeader(
-                    title = "Contacts",
-                    applyStatusBarPadding = applyStatusBarPadding,
-                    onOverflowClick = { menuExpanded = true }
-                )
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 56.dp, end = 16.dp)
+            // R18 Contacts Header: Settings/Menu circle + centered "Contacts" + "+" circle
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val menuItems = listOf(
-                        MonochromeMenuItem("Create contact", R.drawable.ic_line_person_add, ::launchCreateContact),
-                        MonochromeMenuItem("Settings", R.drawable.ic_line_settings, onOpenSettings),
-                        MonochromeMenuItem("Help and feedback", R.drawable.ic_line_feedback, onOpenHelpFeedback)
+                    Box {
+                        ViceCircleIconButton(
+                            iconRes = R.drawable.ic_line_settings,
+                            contentDescription = "Contacts options and settings",
+                            onClick = { menuExpanded = true }
+                        )
+                        MonochromePopupMenu(
+                            expanded = menuExpanded,
+                            items = listOf(
+                                MonochromeMenuItem("Create contact", R.drawable.ic_line_person_add, ::launchCreateContact),
+                                MonochromeMenuItem("Settings", R.drawable.ic_line_settings, onOpenSettings),
+                                MonochromeMenuItem("Help and feedback", R.drawable.ic_line_feedback, onOpenHelpFeedback)
+                            ),
+                            onDismiss = { menuExpanded = false }
+                        )
+                    }
+
+                    Text(
+                        text = "Contacts",
+                        fontFamily = NeutralSansFamily,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.primaryText
                     )
-                    MonochromePopupMenu(
-                        expanded = menuExpanded,
-                        items = menuItems,
-                        onDismiss = { menuExpanded = false }
+
+                    ViceCircleIconButton(
+                        iconRes = R.drawable.ic_line_add,
+                        contentDescription = "Create contact",
+                        onClick = { launchCreateContact() }
                     )
+                }
+            }
+
+            val trimmedInlineQuery = inlineSearchQuery.trim()
+            val displayedSections = remember(sectionedContacts, trimmedInlineQuery) {
+                if (trimmedInlineQuery.isEmpty()) sectionedContacts
+                else {
+                    sectionedContacts.mapNotNull { (sec, list) ->
+                        val filtered = list.filter { c ->
+                            c.displayName.contains(trimmedInlineQuery, ignoreCase = true) ||
+                                c.phones.any { it.number.contains(trimmedInlineQuery, ignoreCase = true) }
+                        }
+                        if (filtered.isEmpty()) null else sec to filtered
+                    }
                 }
             }
 
@@ -448,10 +493,17 @@ fun ContactsScreen(
                         bottom = navBottomPad + 92.dp
                     )
                 ) {
-                    // My profile Section
-                    item(key = "my_profile_header") {
-                        SegmentedSectionLabel(title = "My profile")
+                    // Leading Item 1: R18 Inline Search Pill
+                    item(key = "contacts_inline_search") {
+                        ViceInlineSearchBar(
+                            query = inlineSearchQuery,
+                            onQueryChange = { inlineSearchQuery = it },
+                            placeholder = "Search",
+                            onVoiceClick = onVoiceSearch,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
+                        )
                     }
+                    // Leading Item 2: R18 My Card Row
                     item(key = "my_contact_card") {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
@@ -459,62 +511,71 @@ fun ContactsScreen(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable(onClick = { shareMyProfile() })
-                                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                                    .padding(horizontal = 4.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                LineIcon(
-                                    iconRes = R.drawable.ic_line_person,
-                                    contentDescription = null,
-                                    tint = palette.secondaryText,
-                                    modifier = Modifier.size(21.dp)
+                                ContactAvatar(
+                                    displayName = myProfile?.displayName?.takeIf { it != "Me" } ?: "Me",
+                                    photoUri = if (showContactPhotos) myProfile?.photoUri else null,
+                                    size = 46.dp,
+                                    useDotMatrix = useDotMatrixAvatars
                                 )
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Text(
-                                    text = myProfile?.displayName?.takeIf { it != "Me" } ?: "My contact card",
-                                    fontFamily = NeutralSansFamily,
-                                    fontSize = 15.5.sp,
-                                    color = palette.primaryText,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = myProfile?.displayName?.takeIf { it != "Me" } ?: "My contact card",
+                                        fontFamily = NeutralSansFamily,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.primaryText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "My Card",
+                                        fontFamily = NeutralSansFamily,
+                                        fontSize = 13.sp,
+                                        color = palette.secondaryText
+                                    )
+                                }
                                 LineIcon(
                                     iconRes = R.drawable.ic_line_share,
                                     contentDescription = "Share contact card",
                                     tint = palette.secondaryText,
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 48.dp, end = 12.dp)
+                                    .padding(start = 62.dp, end = 4.dp)
                                     .height(0.5.dp)
                                     .background(palette.subtleOutline)
                             )
                         }
                     }
+                    // Leading Item 3: My groups (keeps total leadingItemCount = 3 for section index accuracy)
                     item(key = "my_groups") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 8.dp)
+                                .padding(bottom = 6.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable(onClick = { showGroupsSheet = true })
-                                .padding(horizontal = 12.dp, vertical = 14.dp),
+                                .padding(horizontal = 6.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             LineIcon(
                                 iconRes = R.drawable.ic_line_contacts,
                                 contentDescription = null,
                                 tint = palette.secondaryText,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(20.dp)
                             )
-                            Spacer(modifier = Modifier.width(16.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
                             Text(
                                 text = "My groups",
                                 fontFamily = NeutralSansFamily,
-                                fontSize = 15.5.sp,
+                                fontSize = 15.sp,
                                 color = palette.primaryText,
                                 modifier = Modifier.weight(1f)
                             )
@@ -522,7 +583,7 @@ fun ContactsScreen(
                                 iconRes = R.drawable.ic_line_chevron_right,
                                 contentDescription = null,
                                 tint = palette.secondaryText,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -646,6 +707,7 @@ fun ContactsScreen(
                                                     pair.forEach { fav ->
                                                         FavoriteContactCard(
                                                             contact = fav,
+                                                            showContactPhotos = showContactPhotos,
                                                             useDotMatrixAvatars = useDotMatrixAvatars,
                                                             onOpenDetails = { selectedContactForDetail = fav },
                                                             onCallClick = { launchFavoriteCall(fav) },
@@ -667,6 +729,7 @@ fun ContactsScreen(
                                             displayedFavorites.forEach { fav ->
                                                 FavoriteContactCard(
                                                     contact = fav,
+                                                    showContactPhotos = showContactPhotos,
                                                     useDotMatrixAvatars = useDotMatrixAvatars,
                                                     onOpenDetails = { selectedContactForDetail = fav },
                                                     onCallClick = { launchFavoriteCall(fav) },
@@ -735,7 +798,7 @@ fun ContactsScreen(
                             }
                         }
                     } else {
-                        sectionedContacts.forEach { (section, list) ->
+                        displayedSections.forEach { (section, list) ->
                             item(key = "sec_hdr_$section") {
                                 SegmentedSectionLabel(title = section)
                             }
@@ -764,6 +827,7 @@ fun ContactsScreen(
                                     ) {
                                         ContactListItem(
                                             contact = contact,
+                                            showContactPhotos = showContactPhotos,
                                             useDotMatrixAvatars = useDotMatrixAvatars
                                         )
                                     }
@@ -800,7 +864,7 @@ fun ContactsScreen(
         }
     }
 
-    // Contact Detail Bottom Sheet
+    // R14 Contact Detail Card Overlay (leaves floating bottom bar visible like R14, Back via < or BackHandler)
     selectedContactForDetail?.let { contact ->
         val primaryNumber = contact.primaryPhone?.number.orEmpty()
         val existingNote = primaryNumber.takeIf { it.isNotBlank() }?.let {
@@ -812,30 +876,44 @@ fun ContactsScreen(
                 canonical.isNotBlank() && canonical in blockedCanonicalSet
             }
         }
-        val detailSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { selectedContactForDetail = null },
-            sheetState = detailSheetState,
-            containerColor = palette.bottomSheet,
-            shape = BottomSheetTopShape
+        var appChannels by remember(contact.id, primaryNumber) { mutableStateOf<List<ContactAppChannel>>(emptyList()) }
+        LaunchedEffect(contact.id, primaryNumber) {
+            appChannels = ContactChannelResolver.resolveChannels(context, contact.id, primaryNumber)
+        }
+        val contactNotes = existingNote?.takeIf { it.isNotBlank() }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .vicePageBackground()
+                .modalTouchBoundary()
         ) {
-            Box(modifier = Modifier.modalTouchBoundary()) {
-                ContactDetailContent(
+            ContactDetailContent(
                 contact = contact,
-                existingNote = existingNote,
+                existingNote = contactNotes,
+                primaryEmail = null,
+                appChannels = appChannels,
+                showContactPhotos = showContactPhotos,
                 useDotMatrixAvatars = useDotMatrixAvatars,
                 isBlocked = isContactBlocked,
+                onBack = { selectedContactForDetail = null },
                 onCall = { phone ->
                     selectedContactForDetail = null
                     callContact(contact, phone.number)
                 },
                 onMessage = { phone ->
-                    selectedContactForDetail = null
                     val smsIntent = Intent(
                         Intent.ACTION_VIEW,
                         com.aura.phone.core.telecom.PhoneNumberSanitizer.buildSmsUri(phone.number)
                     )
                     runCatching { context.startActivity(smsIntent) }
+                },
+                onOpenChannel = { channel ->
+                    ContactChannelResolver.launchChannel(context, channel, primaryNumber)
+                },
+                onEmail = { email ->
+                    val mailIntent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", email, null))
+                    runCatching { context.startActivity(mailIntent) }
                 },
                 onEdit = {
                     if (!isOpeningEditor) {
@@ -860,7 +938,6 @@ fun ContactsScreen(
                                     photoUri = target.photoUri,
                                     starred = target.isStarred
                                 )
-                                runCatching { detailSheetState.hide() }
                                 selectedContactForDetail = null
                                 if (onOpenContactEditor != null) {
                                     onOpenContactEditor(draft)
@@ -966,7 +1043,6 @@ fun ContactsScreen(
                     }
                 }
             )
-            }
         }
     }
 
@@ -1458,7 +1534,8 @@ private fun FavoriteContactCard(
     onOpenDetails: () -> Unit,
     onCallClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showContactPhotos: Boolean = true
 ) {
     val palette = LocalAuraPalette.current
     val callablePhones = remember(contact.phones) {
@@ -1486,7 +1563,7 @@ private fun FavoriteContactCard(
     ) {
         ContactAvatar(
             displayName = contact.displayName,
-            photoUri = contact.photoUri,
+            photoUri = if (showContactPhotos) contact.photoUri else null,
             size = 38.dp,
             useDotMatrix = useDotMatrixAvatars
         )
@@ -1728,23 +1805,24 @@ private fun FavoritePickerSheet(
 fun ContactListItem(
     contact: ContactItem,
     useDotMatrixAvatars: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showContactPhotos: Boolean = true
 ) {
     val palette = LocalAuraPalette.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .heightIn(min = 58.dp)
+            .padding(horizontal = 6.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ContactAvatar(
             displayName = contact.displayName,
-            photoUri = contact.photoUri,
-            size = 40.dp,
+            photoUri = if (showContactPhotos) contact.photoUri else null,
+            size = 38.dp,
             useDotMatrix = useDotMatrixAvatars
         )
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = contact.displayName,
             fontFamily = NeutralSansFamily,
@@ -1821,98 +1899,240 @@ fun ContactDetailContent(
     onCallHistory: () -> Unit = {},
     onQrShare: () -> Unit = {},
     onRingtone: () -> Unit = {},
-    onDelete: () -> Unit = {}
+    onDelete: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
+    primaryEmail: String? = null,
+    appChannels: List<ContactAppChannel> = emptyList(),
+    showContactPhotos: Boolean = true,
+    onOpenChannel: (ContactAppChannel) -> Unit = {},
+    onEmail: (String) -> Unit = {}
 ) {
     val palette = LocalAuraPalette.current
     val context = LocalContext.current
     val displayPhones = remember(contact.phones) { consolidateDisplayPhones(contact.phones) }
     val primaryPhone = displayPhones.firstOrNull() ?: contact.primaryPhone
     val copyAction: (String) -> Unit = onCopyNumber ?: { number -> copyPhoneNumberToClipboard(context, number) }
+    var showMessageChannelPopover by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (onBack != null) Modifier.statusBarsPadding() else Modifier)
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 24.dp),
+            .padding(horizontal = 18.dp)
+            .padding(bottom = if (onBack != null) 96.dp else 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 1. Editorial Identity Header
-        SheetDetailHeader(
-            displayName = contact.displayName,
-            photoUri = contact.photoUri,
-            useDotMatrixAvatars = useDotMatrixAvatars,
-            subtitle = primaryPhone?.number?.takeIf { it.isNotBlank() },
-            isFavorite = contact.isStarred
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // 2. Essential Primary Action Row (4 balanced circular actions)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SheetCircularAction(
-                iconRes = R.drawable.ic_line_call,
-                label = "Call",
-                enabled = primaryPhone != null,
-                containerColor = palette.callGreen,
-                contentColor = Color.White,
-                labelColor = palette.primaryText,
-                onClick = { primaryPhone?.let(onCall) },
-                modifier = Modifier.weight(1f)
-            )
-            SheetCircularAction(
-                iconRes = R.drawable.ic_line_message,
-                label = "Message",
-                enabled = primaryPhone != null,
-                onClick = { primaryPhone?.let(onMessage) },
-                modifier = Modifier.weight(1f)
-            )
-            SheetCircularAction(
-                iconRes = if (contact.isStarred) R.drawable.ic_line_star_filled else R.drawable.ic_line_star,
-                label = if (contact.isStarred) "Starred" else "Favourite",
-                containerColor = if (contact.isStarred) palette.accentPeach.copy(alpha = 0.16f) else palette.secondarySurface,
-                contentColor = if (contact.isStarred) palette.accentPeach else palette.primaryText,
-                labelColor = if (contact.isStarred) palette.accentPeach else palette.secondaryText,
-                onClick = onStarToggle,
-                modifier = Modifier.weight(1f)
-            )
-            SheetCircularAction(
-                iconRes = R.drawable.ic_line_edit,
-                label = "Edit",
-                onClick = onEdit,
-                modifier = Modifier.weight(1f)
-            )
+        // R14 Top Bar (< Back + Edit pill)
+        if (onBack != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ViceCircleIconButton(
+                    iconRes = R.drawable.ic_line_back,
+                    contentDescription = "Back to contacts",
+                    onClick = onBack
+                )
+                VicePillButton(
+                    label = "Edit",
+                    onClick = onEdit
+                )
+            }
         }
 
-        // 3. Phone Numbers (Single cohesive grouped surface with subtle hairlines)
+        // 1. R14 Large Centered Avatar + Name
+        ContactAvatar(
+            displayName = contact.displayName,
+            photoUri = if (showContactPhotos) contact.photoUri else null,
+            size = 104.dp,
+            useDotMatrix = useDotMatrixAvatars
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = contact.displayName,
+                fontFamily = ManropeDisplayFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 26.sp,
+                lineHeight = 32.sp,
+                color = palette.primaryText,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (contact.isStarred) {
+                LineIcon(
+                    iconRes = R.drawable.ic_line_star_filled,
+                    contentDescription = "Favourite",
+                    tint = palette.accentPeach,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // 2. R14 4-Circle Action Row (Message with R06 Channel Popover, Call, Video, Mail)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SheetCircularAction(
+                    iconRes = R.drawable.ic_line_message,
+                    label = "message",
+                    enabled = primaryPhone != null || appChannels.isNotEmpty(),
+                    onClick = {
+                        if (appChannels.isNotEmpty()) {
+                            showMessageChannelPopover = true
+                        } else {
+                            primaryPhone?.let(onMessage)
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                SheetCircularAction(
+                    iconRes = R.drawable.ic_line_call,
+                    label = "call",
+                    enabled = primaryPhone != null,
+                    containerColor = palette.callGreen,
+                    contentColor = Color.White,
+                    labelColor = palette.primaryText,
+                    onClick = { primaryPhone?.let(onCall) },
+                    modifier = Modifier.weight(1f)
+                )
+                SheetCircularAction(
+                    iconRes = R.drawable.ic_line_video,
+                    label = "video",
+                    enabled = appChannels.isNotEmpty(),
+                    onClick = {
+                        if (appChannels.isNotEmpty()) {
+                            showMessageChannelPopover = true
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                SheetCircularAction(
+                    iconRes = R.drawable.ic_line_feedback,
+                    label = "mail",
+                    enabled = !primaryEmail.isNullOrBlank(),
+                    onClick = { primaryEmail?.let(onEmail) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // R06 Messaging / App Channel Picker Popover
+            if (showMessageChannelPopover && (primaryPhone != null || appChannels.isNotEmpty())) {
+                Popup(
+                    alignment = Alignment.TopCenter,
+                    offset = IntOffset(0, 12),
+                    onDismissRequest = { showMessageChannelPopover = false },
+                    properties = PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = true)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(min = 240.dp, max = 300.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(palette.secondarySurface)
+                            .border(0.5.dp, palette.subtleOutline, RoundedCornerShape(20.dp))
+                            .modalTouchBoundary()
+                            .padding(vertical = 8.dp)
+                    ) {
+                        if (primaryPhone != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = Role.Button) {
+                                        showMessageChannelPopover = false
+                                        onMessage(primaryPhone)
+                                    }
+                                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                            ) {
+                                Text("Phone", fontFamily = NeutralSansFamily, fontSize = 12.sp, color = palette.tertiaryText)
+                                Spacer(Modifier.height(2.dp))
+                                Text(primaryPhone.label.ifBlank { "phone" }, fontFamily = NeutralSansFamily, fontSize = 16.sp, color = palette.primaryText)
+                                Text(primaryPhone.number, fontFamily = NeutralSansFamily, fontSize = 13.sp, color = palette.secondaryText)
+                            }
+                            if (appChannels.isNotEmpty()) {
+                                SheetHairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                            }
+                        }
+                        appChannels.forEachIndexed { idx, channel ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable(role = Role.Button) {
+                                        showMessageChannelPopover = false
+                                        onOpenChannel(channel)
+                                    }
+                                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = channel.appLabel,
+                                    fontFamily = NeutralSansFamily,
+                                    fontSize = 16.sp,
+                                    color = palette.primaryText,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                LineIcon(
+                                    iconRes = R.drawable.ic_line_chevron_right,
+                                    contentDescription = null,
+                                    tint = palette.tertiaryText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            if (idx < appChannels.lastIndex) {
+                                SheetHairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Phone Numbers (R14 Grouped Surface with trailing handset)
         if (displayPhones.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(14.dp))
-            SegmentedSectionLabel(title = if (displayPhones.size > 1) "Phone numbers" else "Phone number")
+            Spacer(modifier = Modifier.height(16.dp))
             SheetGroupedSurface {
                 displayPhones.forEachIndexed { idx, phone ->
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 54.dp)
+                                .heightIn(min = 58.dp)
                                 .combinedClickable(
                                     onLongClickLabel = "Number options",
                                     onLongClick = { onLongPressPhone(phone) },
                                     onClick = { onCall(phone) }
                                 )
-                                .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
+                                    text = phone.label.ifBlank { "phone" }.lowercase(Locale.ROOT),
+                                    fontFamily = NeutralSansFamily,
+                                    fontSize = 13.sp,
+                                    color = palette.secondaryText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
                                     text = phone.number,
                                     style = androidx.compose.ui.text.TextStyle(
                                         fontFamily = NeutralSansFamily,
-                                        fontSize = 15.5.sp,
+                                        fontSize = 16.sp,
                                         fontWeight = FontWeight.Medium,
                                         fontFeatureSettings = "tnum"
                                     ),
@@ -1920,16 +2140,6 @@ fun ContactDetailContent(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (phone.label.isNotBlank()) {
-                                    Text(
-                                        text = phone.label,
-                                        fontFamily = NeutralSansFamily,
-                                        fontSize = 12.5.sp,
-                                        color = palette.secondaryText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                             }
                             IconButton(
                                 onClick = { onCall(phone) },
@@ -1938,18 +2148,7 @@ fun ContactDetailContent(
                                 LineIcon(
                                     iconRes = R.drawable.ic_line_call,
                                     contentDescription = "Call ${phone.number}",
-                                    tint = palette.callGreen,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { onMessage(phone) },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                LineIcon(
-                                    iconRes = R.drawable.ic_line_message,
-                                    contentDescription = "Message ${phone.number}",
-                                    tint = palette.secondaryText,
+                                    tint = palette.primaryText,
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
@@ -1959,6 +2158,50 @@ fun ContactDetailContent(
                         }
                     }
                 }
+            }
+        }
+
+        // 3b. R14 Discovered Third-Party App Rows (e.g. WhatsApp)
+        if (appChannels.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            SheetGroupedSurface {
+                appChannels.forEachIndexed { idx, channel ->
+                    SheetActionRow(
+                        iconRes = R.drawable.ic_line_message,
+                        label = channel.appLabel,
+                        subtitle = channel.subtitle ?: contact.displayName,
+                        showChevron = true,
+                        showDividerAfter = idx < appChannels.lastIndex,
+                        onClick = { onOpenChannel(channel) }
+                    )
+                }
+            }
+        }
+
+        // 3c. R14 Inline Notes Card
+        Spacer(modifier = Modifier.height(12.dp))
+        SheetGroupedSurface {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 76.dp)
+                    .clickable(role = Role.Button, onClick = onEditNote)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Text(
+                    text = "Notes",
+                    fontFamily = NeutralSansFamily,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.primaryText
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = existingNote?.takeIf { it.isNotBlank() } ?: "Add a note",
+                    fontFamily = NeutralSansFamily,
+                    fontSize = 14.sp,
+                    color = if (existingNote.isNullOrBlank()) palette.tertiaryText else palette.secondaryText
+                )
             }
         }
 
@@ -2031,12 +2274,19 @@ fun ContactDetailContent(
             }
         }
 
-        // 5. Personalization Group
-        Spacer(modifier = Modifier.height(18.dp))
+        // 5. Personalization & Favourites Group
+        Spacer(modifier = Modifier.height(14.dp))
         SheetGroupedSurface {
             SheetActionRow(
+                iconRes = if (contact.isStarred) R.drawable.ic_line_star_filled else R.drawable.ic_line_star,
+                label = if (contact.isStarred) "Remove from Favourites" else "Add to Favourites",
+                iconTint = if (contact.isStarred) palette.accentPeach else palette.secondaryText,
+                showDividerAfter = true,
+                onClick = onStarToggle
+            )
+            SheetActionRow(
                 iconRes = R.drawable.ic_line_contact_poster,
-                label = "Contact poster",
+                label = "Contact Photo & Poster",
                 showChevron = true,
                 showDividerAfter = true,
                 onClick = onCustomizePoster
@@ -2052,6 +2302,15 @@ fun ContactDetailContent(
         // 6. Utilities Group
         Spacer(modifier = Modifier.height(12.dp))
         SheetGroupedSurface {
+            if (onBack == null) {
+                SheetActionRow(
+                    iconRes = R.drawable.ic_line_edit,
+                    label = "Edit contact",
+                    showChevron = true,
+                    showDividerAfter = true,
+                    onClick = onEdit
+                )
+            }
             SheetActionRow(
                 iconRes = R.drawable.ic_line_recent,
                 label = "Call history",
@@ -2076,14 +2335,7 @@ fun ContactDetailContent(
                     iconRes = R.drawable.ic_line_copy,
                     label = "Copy number",
                     trailingText = primaryPhone.number,
-                    showDividerAfter = true,
                     onClick = { copyAction(primaryPhone.number) }
-                )
-                SheetActionRow(
-                    iconRes = R.drawable.ic_line_note,
-                    label = "Note",
-                    subtitle = existingNote?.takeIf { it.isNotBlank() } ?: "Add a note",
-                    onClick = onEditNote
                 )
             }
         }
@@ -2094,7 +2346,7 @@ fun ContactDetailContent(
             if (displayPhones.isNotEmpty()) {
                 SheetActionRow(
                     iconRes = if (isBlocked) R.drawable.ic_line_success else R.drawable.ic_line_block,
-                    label = if (isBlocked) "Unblock contact" else "Block contact",
+                    label = if (isBlocked) "Unblock caller" else "Block caller",
                     iconTint = if (isBlocked) palette.callGreen else palette.missedCallRed,
                     labelColor = if (isBlocked) palette.callGreen else palette.missedCallRed,
                     showDividerAfter = true,

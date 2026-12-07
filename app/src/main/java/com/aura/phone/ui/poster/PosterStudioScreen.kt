@@ -41,6 +41,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,7 +63,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -69,6 +73,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -77,11 +82,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aura.phone.R
+import com.aura.phone.core.contacts.ContactWriteOperations
 import com.aura.phone.core.designsystem.components.CallActionDock
 import com.aura.phone.core.designsystem.components.EndCallButton
 import com.aura.phone.core.designsystem.components.IncomingCallDock
 import com.aura.phone.core.designsystem.components.LineIcon
 import com.aura.phone.core.designsystem.components.PosterSurface
+import com.aura.phone.core.designsystem.components.VicePillButton
+import com.aura.phone.core.designsystem.components.ViceTopSegmentedPill
 import com.aura.phone.core.designsystem.components.modalTouchBoundary
 import com.aura.phone.core.designsystem.components.prewarmPosterImage
 import com.aura.phone.core.designsystem.theme.EditorialSerifFamily
@@ -92,7 +100,22 @@ import com.aura.phone.core.poster.PhotoFrame
 import com.aura.phone.core.poster.PosterRepository
 import com.aura.phone.core.poster.model.ContactPoster
 import com.aura.phone.core.poster.model.PosterBackground
+import com.aura.phone.core.poster.model.PosterCuratedPalette
+import com.aura.phone.core.poster.model.safeParseHexColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
+
+private enum class StudioMode(val label: String) {
+    AVATAR("Avatar"),
+    POSTER("Poster")
+}
+
+private enum class AvatarSourceStyle(val label: String) {
+    MONOGRAM("Monogram"),
+    EMOJI("Emoji")
+}
 
 private enum class Tool(@DrawableRes val iconRes: Int) {
     Photo(R.drawable.ic_line_photo),
@@ -140,6 +163,17 @@ fun PosterStudioScreen(
         )
     }
 
+    var studioMode by rememberSaveable(session) { mutableStateOf(StudioMode.POSTER) }
+    var avatarStyle by rememberSaveable(session) { mutableStateOf(AvatarSourceStyle.MONOGRAM) }
+    var avatarMonogram by rememberSaveable(session) {
+        mutableStateOf(
+            contactName.trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }
+                .joinToString("").ifBlank { "LN" }
+        )
+    }
+    var avatarEmoji by rememberSaveable(session) { mutableStateOf("🌴") }
+    var avatarBgHex by rememberSaveable(session) { mutableStateOf("#291B49") }
+    val studioScope = rememberCoroutineScope()
     var tool by rememberSaveable(session) { mutableStateOf<Tool?>(null) }
     var preview by rememberSaveable(session) { mutableStateOf(false) }
     var previewMode by rememberSaveable(session) { mutableStateOf(LivePreviewCallMode.INCOMING) }
@@ -433,7 +467,178 @@ fun PosterStudioScreen(
                     }
                 }
 
-                // 2. Proportional Poster Preview Frame (fixed 9:19 virtual phone bounds scaled uniformly to avoid text wrap or crop drift)
+                // R07–R10 Avatar | Poster top mode pill
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    ViceTopSegmentedPill(
+                        options = StudioMode.entries.map { it.label },
+                        selectedIndex = StudioMode.entries.indexOf(studioMode),
+                        onSelect = { idx -> studioMode = StudioMode.entries[idx] }
+                    )
+                }
+
+                // 2. Proportional Poster or Avatar Preview Stage
+                if (studioMode == StudioMode.AVATAR) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 24.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            val circleBg = safeParseHexColor(avatarBgHex, ViceColors.DeepAubergine)
+                            Box(
+                                modifier = Modifier
+                                    .size(164.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(circleBg, ViceColors.DeepTwilightIndigo, ViceColors.MidnightInk)
+                                        )
+                                    )
+                                    .border(1.5.dp, ViceColors.SubtleOutline, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (avatarStyle == AvatarSourceStyle.MONOGRAM) {
+                                        avatarMonogram.ifBlank { "?" }
+                                    } else {
+                                        avatarEmoji
+                                    },
+                                    fontFamily = EditorialSerifFamily,
+                                    fontSize = if (avatarStyle == AvatarSourceStyle.MONOGRAM) 56.sp else 64.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = studioInk
+                                )
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StudioChoice("Monogram", avatarStyle == AvatarSourceStyle.MONOGRAM) {
+                                    avatarStyle = AvatarSourceStyle.MONOGRAM
+                                }
+                                StudioChoice("Emoji", avatarStyle == AvatarSourceStyle.EMOJI) {
+                                    avatarStyle = AvatarSourceStyle.EMOJI
+                                }
+                                VicePillButton(
+                                    label = "Gallery",
+                                    onClick = {
+                                        studioMode = StudioMode.POSTER
+                                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }
+                                )
+                            }
+
+                            if (avatarStyle == AvatarSourceStyle.MONOGRAM) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(ViceColors.PrimarySurface)
+                                        .border(0.75.dp, ViceColors.SubtleOutline, RoundedCornerShape(16.dp))
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text("Initials", fontFamily = NeutralSansFamily, fontSize = 12.5.sp, color = ViceColors.SecondaryText)
+                                    BasicTextField(
+                                        value = avatarMonogram,
+                                        onValueChange = { raw -> avatarMonogram = raw.uppercase().take(3) },
+                                        singleLine = true,
+                                        textStyle = TextStyle(
+                                            fontFamily = EditorialSerifFamily,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = studioInk
+                                        ),
+                                        cursorBrush = SolidColor(studioAccent),
+                                        modifier = Modifier.width(64.dp)
+                                    )
+                                }
+                            } else {
+                                val emojis = listOf("🌴", "🕶️", "⚡", "🔥", "🎧", "💎", "🌊", "💜", "👑", "🚀", "🎸", "🌙")
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    emojis.chunked(6).forEach { row ->
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            row.forEach { e ->
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(42.dp)
+                                                        .clip(CircleShape)
+                                                        .background(if (avatarEmoji == e) ViceColors.InteractiveSurface else ViceColors.PrimarySurface)
+                                                        .border(
+                                                            width = if (avatarEmoji == e) 1.5.dp else 0.75.dp,
+                                                            color = if (avatarEmoji == e) studioAccent else ViceColors.SubtleOutline,
+                                                            shape = CircleShape
+                                                        )
+                                                        .clickable(role = Role.Button) { avatarEmoji = e },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(e, fontSize = 20.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                PosterCuratedPalette.BACKGROUND_SWATCHES.take(6).forEach { swatch ->
+                                    val c = safeParseHexColor(swatch.hex, ViceColors.DeepAubergine)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(c)
+                                            .border(
+                                                width = if (avatarBgHex.equals(swatch.hex, true)) 2.dp else 0.75.dp,
+                                                color = if (avatarBgHex.equals(swatch.hex, true)) studioAccent else ViceColors.SubtleOutline,
+                                                shape = CircleShape
+                                            )
+                                            .clickable(role = Role.Button) { avatarBgHex = swatch.hex }
+                                    )
+                                }
+                            }
+
+                            if (contactId != null && contactId > 0L) {
+                                VicePillButton(
+                                    label = "Apply to Contact Photo",
+                                    containerColor = ViceColors.Orchid,
+                                    contentColor = ViceColors.MidnightInk,
+                                    showBorder = false,
+                                    onClick = {
+                                        val label = if (avatarStyle == AvatarSourceStyle.MONOGRAM) avatarMonogram.ifBlank { "?" } else avatarEmoji
+                                        val bgArgb = safeParseHexColor(avatarBgHex, ViceColors.DeepAubergine).toArgb()
+                                        val inkArgb = studioInk.toArgb()
+                                        studioScope.launch {
+                                            val ok = withContext(Dispatchers.IO) {
+                                                val (bytes, _) = com.aura.phone.ui.contacts.renderTextBadgeAvatarJpeg(
+                                                    context = studioContext,
+                                                    text = label,
+                                                    backgroundArgb = bgArgb,
+                                                    textArgb = inkArgb,
+                                                    fontSizePx = if (avatarStyle == AvatarSourceStyle.MONOGRAM) 190f else 240f
+                                                )
+                                                ContactWriteOperations.updateContactPhoto(studioContext, contactId, bytes)
+                                            }
+                                            android.widget.Toast.makeText(
+                                                studioContext,
+                                                if (ok) "Contact photo updated" else "Write contacts permission needed",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -491,7 +696,19 @@ fun PosterStudioScreen(
                                 }
                             ) {}
                         }
+                        if (tool == null) {
+                            VicePillButton(
+                                label = "Customise",
+                                containerColor = ViceColors.MidnightInk.copy(alpha = 0.72f),
+                                contentColor = studioInk,
+                                onClick = { tool = Tool.Background },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 14.dp)
+                            )
+                        }
                     }
+                }
                 }
 
                 // 3. Dock & Contextual Editing Panel

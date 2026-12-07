@@ -4,8 +4,10 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -26,10 +28,16 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -79,13 +87,14 @@ import com.aura.phone.ui.contacts.indexContactPhones
 import com.aura.phone.R
 import com.aura.phone.core.calllog.CallLogFastCache
 import com.aura.phone.core.calllog.CallLogRepository
+import com.aura.phone.core.contacts.MyProfileCard
 import com.aura.phone.core.designsystem.components.BlockOrReportDialog
 import com.aura.phone.core.designsystem.components.ContactAvatar
-import com.aura.phone.core.designsystem.components.EditorialScreenHeader
 import com.aura.phone.core.designsystem.components.LineIcon
 import com.aura.phone.core.designsystem.components.MonochromeMenuItem
 import com.aura.phone.core.designsystem.components.MonochromePopupMenu
 import com.aura.phone.core.designsystem.components.NumberActionSheet
+import com.aura.phone.core.designsystem.components.PosterSurface
 import com.aura.phone.core.designsystem.components.SegmentedListItem
 import com.aura.phone.core.designsystem.components.SegmentedSectionLabel
 import com.aura.phone.core.designsystem.components.SheetActionRow
@@ -93,6 +102,10 @@ import com.aura.phone.core.designsystem.components.SheetCircularAction
 import com.aura.phone.core.designsystem.components.SheetDetailHeader
 import com.aura.phone.core.designsystem.components.SheetGroupedSurface
 import com.aura.phone.core.designsystem.components.SheetHairlineDivider
+import com.aura.phone.core.designsystem.components.ViceCircleIconButton
+import com.aura.phone.core.designsystem.components.ViceInlineSearchBar
+import com.aura.phone.core.designsystem.components.VicePillButton
+import com.aura.phone.core.designsystem.components.ViceTopSegmentedPill
 import com.aura.phone.core.designsystem.components.blockOrReportNumber
 import com.aura.phone.core.designsystem.components.copyPhoneNumberToClipboard
 import com.aura.phone.core.designsystem.components.modalTouchBoundary
@@ -100,6 +113,7 @@ import com.aura.phone.ui.contacts.formatTimelineDayHeading
 import com.aura.phone.core.designsystem.theme.BottomSheetTopShape
 import com.aura.phone.core.designsystem.theme.EditorialSerifFamily
 import com.aura.phone.core.designsystem.theme.LocalAuraPalette
+import com.aura.phone.core.designsystem.theme.ManropeDisplayFamily
 import com.aura.phone.core.designsystem.theme.NeutralSansFamily
 import com.aura.phone.core.designsystem.theme.SuggestedCardShape
 import com.aura.phone.core.designsystem.theme.vicePageBackground
@@ -108,12 +122,14 @@ import com.aura.phone.core.model.CallGroup
 import com.aura.phone.core.model.CallLogFilter
 import com.aura.phone.core.model.ContactItem
 import com.aura.phone.core.model.SimAccount
+import com.aura.phone.core.poster.model.ContactPoster
 import com.aura.phone.core.screening.PhoneNumberNormalizer
 import com.aura.phone.core.screening.SpamShieldRepository
 import com.aura.phone.core.screening.model.ScreeningAction
 import com.aura.phone.core.screening.model.ScreeningLogEntry
 import com.aura.phone.core.screening.model.SpamClassification
 import com.aura.phone.core.settings.CallExtrasRepository
+import com.aura.phone.core.settings.RecentsLayoutMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -172,18 +188,58 @@ private fun resolvePhoneLabelForNumber(contact: ContactItem?, number: String): S
     }?.label
 }
 
-private var cachedRecentLocale: Locale? = null
-private var cachedRecentDateFormatter: SimpleDateFormat? = null
+enum class RecentsCategoryFilter(val label: String) {
+    CALLS("Calls"),
+    UNKNOWN_CALLERS("Unknown Callers"),
+    SPAM("Spam")
+}
 
-private fun rememberRecentDateFormatter(): SimpleDateFormat {
+private var cachedRecentLocale: Locale? = null
+private var cachedRecentTimeFormatter: SimpleDateFormat? = null
+private var cachedRecentShortDateFormatter: SimpleDateFormat? = null
+
+private fun rememberRecentTimeFormatter(): SimpleDateFormat {
     val locale = Locale.getDefault()
-    val existing = cachedRecentDateFormatter
+    val existing = cachedRecentTimeFormatter
     if (existing != null && cachedRecentLocale == locale) return existing
-    return SimpleDateFormat("d MMM, h:mm a", locale).also {
+    return SimpleDateFormat("h:mm a", locale).also {
         cachedRecentLocale = locale
-        cachedRecentDateFormatter = it
+        cachedRecentTimeFormatter = it
     }
 }
+
+private fun rememberRecentShortDateFormatter(): SimpleDateFormat {
+    val locale = Locale.getDefault()
+    val existing = cachedRecentShortDateFormatter
+    if (existing != null && cachedRecentLocale == locale) return existing
+    return SimpleDateFormat("d MMM", locale).also {
+        cachedRecentLocale = locale
+        cachedRecentShortDateFormatter = it
+    }
+}
+
+internal fun formatReferenceRecentTime(
+    timestampMillis: Long,
+    nowMillis: Long = System.currentTimeMillis()
+): String {
+    if (timestampMillis <= 0L) return ""
+    val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    val targetCal = Calendar.getInstance().apply { timeInMillis = timestampMillis }
+    if (nowCal.get(Calendar.YEAR) == targetCal.get(Calendar.YEAR) &&
+        nowCal.get(Calendar.DAY_OF_YEAR) == targetCal.get(Calendar.DAY_OF_YEAR)
+    ) {
+        return rememberRecentTimeFormatter().format(Date(timestampMillis))
+    }
+    val yest = (nowCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+    if (yest.get(Calendar.YEAR) == targetCal.get(Calendar.YEAR) &&
+        yest.get(Calendar.DAY_OF_YEAR) == targetCal.get(Calendar.DAY_OF_YEAR)
+    ) {
+        return "Yesterday"
+    }
+    return rememberRecentShortDateFormatter().format(Date(timestampMillis))
+}
+
+private fun rememberRecentDateFormatter(): SimpleDateFormat = rememberRecentTimeFormatter()
 
 private fun groupCallLogsByDate(callLogs: List<CallGroup>): List<Map.Entry<String, List<CallGroup>>> {
     if (callLogs.isEmpty()) return emptyList()
@@ -262,7 +318,7 @@ internal fun rememberRecentData(
                     }
                     map
                 }
-                val dateFmt = SimpleDateFormat("d MMM, h:mm a", Locale.getDefault())
+                val nowMillis = System.currentTimeMillis()
                 val precomputedLimit = minOf(allLogsForSuggestions.size, 60)
                 val meta = HashMap<Long, RecentRowMeta>(precomputedLimit * 2)
                 for (i in 0 until precomputedLimit) {
@@ -275,7 +331,7 @@ internal fun rememberRecentData(
                     meta[group.primaryId] = RecentRowMeta(
                         contact = contact,
                         phoneLabel = phoneLabel,
-                        formattedDate = dateFmt.format(Date(group.latestTimestampMillis)),
+                        formattedDate = formatReferenceRecentTime(group.latestTimestampMillis, nowMillis),
                         canonicalKey = canonical
                     )
                 }
@@ -360,11 +416,26 @@ fun RecentsScreen(
     onEditBeforeCall: (String) -> Unit = {},
     onOpenContactByNumber: (String) -> Unit = {},
     preloadedContactIndex: Map<String, ContactItem>? = null,
-    preparedData: RecentTabData? = null
+    preparedData: RecentTabData? = null,
+    layoutMode: RecentsLayoutMode = RecentsLayoutMode.CLASSIC,
+    onLayoutModeChange: (RecentsLayoutMode) -> Unit = {},
+    showContactPhotos: Boolean = true,
+    myProfile: MyProfileCard? = null,
+    onOpenMyCard: () -> Unit = {},
+    onOpenSpamShield: () -> Unit = {},
+    onVoiceSearch: (() -> Unit)? = null,
+    favoriteContacts: List<ContactItem> = emptyList(),
+    postersByLookupKey: Map<String, ContactPoster> = emptyMap(),
+    onOpenContact: (ContactItem) -> Unit = {}
 ) {
     val palette = LocalAuraPalette.current
     val haptic = LocalHapticFeedback.current
     var selectedFilter by remember { mutableStateOf(CallLogFilter.ALL) }
+    var categoryFilter by remember { mutableStateOf(RecentsCategoryFilter.CALLS) }
+    var inlineSearchQuery by remember { mutableStateOf("") }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedCallIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     var selectedGroupForDetail by remember { mutableStateOf<CallGroup?>(null) }
     var longPressGroupTarget by remember { mutableStateOf<CallGroup?>(null) }
     var recordToDelete by remember { mutableStateOf<CallGroup?>(null) }
@@ -372,7 +443,8 @@ fun RecentsScreen(
     var numberToBlock by remember { mutableStateOf<String?>(null) }
     var blockReportTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var noteEditorTarget by remember { mutableStateOf<CallGroup?>(null) }
-    var menuExpanded by remember { mutableStateOf(false) }
+    var editMenuExpanded by remember { mutableStateOf(false) }
+    var filterMenuExpanded by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -380,12 +452,21 @@ fun RecentsScreen(
         spamShieldRepository ?: (context.applicationContext as? AuraApplication)?.spamShieldRepository
     }
     BackHandler(
-        enabled = menuExpanded || selectedGroupForDetail != null || longPressGroupTarget != null ||
+        enabled = editMenuExpanded || filterMenuExpanded || isSelectionMode ||
+            selectedGroupForDetail != null || longPressGroupTarget != null ||
             recordToDelete != null || numberToBlock != null || blockReportTarget != null ||
-            noteEditorTarget != null || showClearAllDialog
+            noteEditorTarget != null || showClearAllDialog || showBatchDeleteConfirm ||
+            inlineSearchQuery.isNotBlank()
     ) {
         when {
-            menuExpanded -> menuExpanded = false
+            editMenuExpanded -> editMenuExpanded = false
+            filterMenuExpanded -> filterMenuExpanded = false
+            showBatchDeleteConfirm -> showBatchDeleteConfirm = false
+            isSelectionMode -> {
+                isSelectionMode = false
+                selectedCallIds = emptySet()
+            }
+            inlineSearchQuery.isNotBlank() -> inlineSearchQuery = ""
             noteEditorTarget != null -> noteEditorTarget = null
             recordToDelete != null -> recordToDelete = null
             numberToBlock != null -> numberToBlock = null
@@ -453,12 +534,54 @@ fun RecentsScreen(
         trustedCanonicalSet.isNotEmpty() ||
         latestLogByCanonical.isNotEmpty()
 
-    val sections = if (preloadedAllLogs != null && selectedFilter == CallLogFilter.ALL && precomputedAllSections.isNotEmpty()) {
+    val displayedCallLogs = remember(
+        callLogs,
+        categoryFilter,
+        inlineSearchQuery,
+        contactsByKey,
+        blockedCanonicalSet,
+        latestLogByCanonical,
+        canonicalByNumber
+    ) {
+        val q = inlineSearchQuery.trim()
+        callLogs.filter { group ->
+            val matchedContact = resolveRecentContact(contactsByKey, group.number)
+            val canonical = if (group.number.isBlank()) "" else {
+                canonicalByNumber[group.number] ?: PhoneNumberNormalizer.normalize(group.number).canonicalKey
+            }
+            val screening = canonical.takeIf { it.isNotBlank() }?.let { latestLogByCanonical[it] }
+            val isSpamOrBlocked = group.direction == CallDirection.BLOCKED ||
+                (canonical.isNotBlank() && canonical in blockedCanonicalSet) ||
+                screening?.classification == SpamClassification.SUSPECTED_SPAM ||
+                screening?.classification == SpamClassification.HIGH_CONFIDENCE_SPAM ||
+                screening?.classification == SpamClassification.SUSPECTED_SCAM
+            val catMatch = when (categoryFilter) {
+                RecentsCategoryFilter.CALLS -> true
+                RecentsCategoryFilter.UNKNOWN_CALLERS -> matchedContact == null
+                RecentsCategoryFilter.SPAM -> isSpamOrBlocked
+            }
+            if (!catMatch) return@filter false
+            if (q.isEmpty()) return@filter true
+            val name = matchedContact?.displayName ?: group.displayName
+            name.contains(q, ignoreCase = true) || group.number.contains(q, ignoreCase = true)
+        }
+    }
+
+    val sections = if (preloadedAllLogs != null &&
+        selectedFilter == CallLogFilter.ALL &&
+        categoryFilter == RecentsCategoryFilter.CALLS &&
+        inlineSearchQuery.isBlank() &&
+        precomputedAllSections.isNotEmpty()
+    ) {
         precomputedAllSections
     } else {
-        remember(callLogs) { groupCallLogsByDate(callLogs) }
+        remember(displayedCallLogs) { groupCallLogsByDate(displayedCallLogs) }
     }
-    val dateFormatter = rememberRecentDateFormatter()
+
+    val topLevelFavorites = remember(contacts, favoriteContacts) {
+        if (favoriteContacts.isNotEmpty()) favoriteContacts
+        else contacts.filter { it.isStarred }
+    }
 
     Box(
         modifier = modifier
@@ -466,40 +589,142 @@ fun RecentsScreen(
             .vicePageBackground()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Box {
-                EditorialScreenHeader(
-                    title = "Recent",
-                    applyStatusBarPadding = applyStatusBarPadding,
-                    trailingActionContent = {
-                        if (!hasCallLogPermission) {
-                            MonochromeHeaderPill("Grant access", onClick = onRequestPermissions)
-                        } else if (!isDefaultDialer) {
-                            MonochromeHeaderPill("Set default", onClick = onRequestDefaultDialer)
-                        }
-                    },
-                    onOverflowClick = { menuExpanded = true }
-                )
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 56.dp, end = 16.dp)
-                ) {
-                    val menuItems = buildList {
-                        add(MonochromeMenuItem("Settings", R.drawable.ic_line_settings, onOpenSettings))
-                        add(MonochromeMenuItem("Callback reminders", R.drawable.ic_line_reminder, onOpenReminders))
-                        if (callLogs.isNotEmpty()) {
-                            add(MonochromeMenuItem("Clear call history", R.drawable.ic_line_delete) {
-                                showClearAllDialog = true
-                            })
-                        }
-                        add(MonochromeMenuItem("Help and feedback", R.drawable.ic_line_feedback, onOpenHelpFeedback))
+            // Reference-matched Top Bar (R01 / R19 / R20 / R21 / R22)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                if (isSelectionMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val allSelected = displayedCallLogs.isNotEmpty() &&
+                            displayedCallLogs.all { it.primaryId in selectedCallIds }
+                        VicePillButton(
+                            label = if (allSelected) "Deselect All" else "Select All",
+                            onClick = {
+                                selectedCallIds = if (allSelected) emptySet()
+                                else displayedCallLogs.map { it.primaryId }.toSet()
+                            }
+                        )
+                        Text(
+                            text = if (selectedCallIds.isEmpty()) "Select Calls" else "${selectedCallIds.size} Selected",
+                            fontFamily = NeutralSansFamily,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.primaryText
+                        )
+                        VicePillButton(
+                            label = "Done",
+                            emphasized = true,
+                            onClick = {
+                                isSelectionMode = false
+                                selectedCallIds = emptySet()
+                            }
+                        )
                     }
-                    MonochromePopupMenu(
-                        expanded = menuExpanded,
-                        items = menuItems,
-                        onDismiss = { menuExpanded = false }
-                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box {
+                            VicePillButton(
+                                label = "Edit",
+                                onClick = { editMenuExpanded = true },
+                                modifier = Modifier.testTag("recents_edit_button")
+                            )
+                            RecentsEditPopover(
+                                expanded = editMenuExpanded,
+                                myProfile = myProfile,
+                                hasCallLogs = callLogs.isNotEmpty(),
+                                onDismiss = { editMenuExpanded = false },
+                                onOpenMyCard = {
+                                    editMenuExpanded = false
+                                    onOpenMyCard()
+                                },
+                                onEnterSelect = {
+                                    editMenuExpanded = false
+                                    isSelectionMode = true
+                                    selectedCallIds = emptySet()
+                                },
+                                onOpenSettings = {
+                                    editMenuExpanded = false
+                                    onOpenSettings()
+                                },
+                                onOpenReminders = {
+                                    editMenuExpanded = false
+                                    onOpenReminders()
+                                },
+                                onClearHistory = {
+                                    editMenuExpanded = false
+                                    showClearAllDialog = true
+                                },
+                                onOpenHelpFeedback = {
+                                    editMenuExpanded = false
+                                    onOpenHelpFeedback()
+                                }
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                !hasCallLogPermission -> MonochromeHeaderPill("Grant access", onClick = onRequestPermissions)
+                                !isDefaultDialer -> MonochromeHeaderPill("Set default", onClick = onRequestDefaultDialer)
+                                layoutMode == RecentsLayoutMode.UNIFIED -> Text(
+                                    text = "Calls",
+                                    fontFamily = NeutralSansFamily,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.primaryText
+                                )
+                                else -> ViceTopSegmentedPill(
+                                    options = listOf("All", "Missed"),
+                                    selectedIndex = if (selectedFilter == CallLogFilter.MISSED) 1 else 0,
+                                    onSelect = { idx ->
+                                        selectedFilter = if (idx == 1) CallLogFilter.MISSED else CallLogFilter.ALL
+                                    },
+                                    modifier = Modifier.testTag("recents_all_missed_pill")
+                                )
+                            }
+                        }
+
+                        Box {
+                            ViceCircleIconButton(
+                                iconRes = R.drawable.ic_line_layout,
+                                contentDescription = "Filter and layout",
+                                iconTint = if (categoryFilter != RecentsCategoryFilter.CALLS) palette.characterPink else palette.primaryText,
+                                onClick = { filterMenuExpanded = true },
+                                modifier = Modifier.testTag("recents_filter_button")
+                            )
+                            RecentsFilterLayoutPopover(
+                                expanded = filterMenuExpanded,
+                                layoutMode = layoutMode,
+                                categoryFilter = categoryFilter,
+                                onDismiss = { filterMenuExpanded = false },
+                                onSelectLayout = { mode ->
+                                    filterMenuExpanded = false
+                                    onLayoutModeChange(mode)
+                                },
+                                onSelectCategory = { cat ->
+                                    filterMenuExpanded = false
+                                    categoryFilter = cat
+                                },
+                                onManageFiltering = {
+                                    filterMenuExpanded = false
+                                    onOpenSpamShield()
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -507,10 +732,94 @@ fun RecentsScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = navBottomPad + 92.dp)
+                contentPadding = PaddingValues(bottom = navBottomPad + 96.dp)
             ) {
-                // Suggested Contacts Horizontal Carousel
-                if (suggestions.isNotEmpty() && selectedFilter == CallLogFilter.ALL) {
+                if (layoutMode == RecentsLayoutMode.CLASSIC) {
+                    item(key = "recents_large_title") {
+                        Text(
+                            text = if (categoryFilter == RecentsCategoryFilter.CALLS) "Recents" else categoryFilter.label,
+                            fontFamily = ManropeDisplayFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 32.sp,
+                            lineHeight = 36.sp,
+                            letterSpacing = (-0.6).sp,
+                            color = palette.primaryText,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                    item(key = "recents_inline_search") {
+                        ViceInlineSearchBar(
+                            query = inlineSearchQuery,
+                            onQueryChange = { inlineSearchQuery = it },
+                            placeholder = "Search",
+                            onVoiceClick = onVoiceSearch,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .padding(top = 4.dp, bottom = 10.dp)
+                        )
+                    }
+                } else {
+                    // Unified Layout (R19): Horizontal Favourite Poster Cards + "Recents" heading
+                    if (topLevelFavorites.isNotEmpty() && inlineSearchQuery.isBlank()) {
+                        item(key = "unified_favorites_carousel") {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                items(
+                                    items = topLevelFavorites.take(12),
+                                    key = { "uni_fav_${it.id}_${it.lookupKey}" }
+                                ) { fav ->
+                                    UnifiedFavoritePosterCard(
+                                        contact = fav,
+                                        poster = postersByLookupKey[fav.lookupKey],
+                                        showContactPhotos = showContactPhotos,
+                                        useDotMatrixAvatars = useDotMatrixAvatars,
+                                        onClick = {
+                                            val num = fav.primaryPhone?.number.orEmpty()
+                                            if (num.isNotBlank()) onCallClick(num) else onOpenContact(fav)
+                                        },
+                                        onLongClick = { onOpenContact(fav) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item(key = "unified_recents_heading") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (categoryFilter == RecentsCategoryFilter.CALLS) "Recents" else categoryFilter.label,
+                                fontFamily = ManropeDisplayFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 24.sp,
+                                color = palette.primaryText
+                            )
+                            if (selectedFilter == CallLogFilter.MISSED || categoryFilter != RecentsCategoryFilter.CALLS) {
+                                VicePillButton(
+                                    label = "Show All",
+                                    onClick = {
+                                        selectedFilter = CallLogFilter.ALL
+                                        categoryFilter = RecentsCategoryFilter.CALLS
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Suggested Contacts Horizontal Carousel (preserved cleanly when enabled)
+                if (suggestions.isNotEmpty() &&
+                    selectedFilter == CallLogFilter.ALL &&
+                    categoryFilter == RecentsCategoryFilter.CALLS &&
+                    inlineSearchQuery.isBlank()
+                ) {
                     item(key = "suggested_header") {
                         SegmentedSectionLabel(
                             title = "Suggested",
@@ -524,10 +833,10 @@ fun RecentsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             items(
-                            items = suggestions,
-                            key = { it.key },
-                            contentType = { "suggested_card" }
-                        ) { item ->
+                                items = suggestions,
+                                key = { it.key },
+                                contentType = { "suggested_card" }
+                            ) { item ->
                                 SuggestedContactCard(
                                     item = item,
                                     useDotMatrixAvatars = useDotMatrixAvatars,
@@ -536,47 +845,7 @@ fun RecentsScreen(
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(14.dp))
-                    }
-                }
-
-                // Sticky Filter Selector (compact, flat, unbordered unselected tabs)
-                stickyHeader(key = "recent_filter_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(palette.canvasTop.copy(alpha = 0.96f))
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        for (filter in CallLogFilter.entries) {
-                            val selected = filter == selectedFilter
-                            val label = filter.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (selected) palette.secondarySurface else Color.Transparent)
-                                    .selectable(
-                                        selected = selected,
-                                        role = Role.Tab
-                                    ) {
-                                        selectedFilter = filter
-                                    }
-                                    .heightIn(min = 32.dp)
-                                    .padding(horizontal = 13.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontFamily = NeutralSansFamily,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) palette.primaryText else palette.tertiaryText
-                                )
-                            }
-                        }
+                        Spacer(modifier = Modifier.height(10.dp))
                     }
                 }
 
@@ -626,7 +895,7 @@ fun RecentsScreen(
                             }
                         }
                     }
-                } else if (callLogs.isEmpty()) {
+                } else if (displayedCallLogs.isEmpty()) {
                     item(key = "empty_recents") {
                         Box(
                             modifier = Modifier
@@ -638,11 +907,14 @@ fun RecentsScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = when (selectedFilter) {
-                                    CallLogFilter.ALL -> "No recent calls yet"
-                                    CallLogFilter.MISSED -> "No missed calls"
-                                    CallLogFilter.INCOMING -> "No incoming calls"
-                                    CallLogFilter.OUTGOING -> "No outgoing calls"
+                                text = when {
+                                    inlineSearchQuery.isNotBlank() -> "No matching calls"
+                                    categoryFilter == RecentsCategoryFilter.UNKNOWN_CALLERS -> "No unknown callers"
+                                    categoryFilter == RecentsCategoryFilter.SPAM -> "No spam or blocked calls"
+                                    selectedFilter == CallLogFilter.MISSED -> "No missed calls"
+                                    selectedFilter == CallLogFilter.INCOMING -> "No incoming calls"
+                                    selectedFilter == CallLogFilter.OUTGOING -> "No outgoing calls"
+                                    else -> "No recent calls yet"
                                 },
                                 fontFamily = NeutralSansFamily,
                                 fontSize = 15.sp,
@@ -652,7 +924,7 @@ fun RecentsScreen(
                     }
                 } else {
                     sections.forEachIndexed { sectionIndex, (sectionTitle, groups) ->
-                        if (sectionIndex > 0) {
+                        if (sectionIndex > 0 && layoutMode == RecentsLayoutMode.CLASSIC) {
                             item(key = "sec_${sectionIndex}_$sectionTitle") {
                                 SegmentedSectionLabel(
                                     title = sectionTitle,
@@ -682,7 +954,7 @@ fun RecentsScreen(
                                     ?: PhoneNumberNormalizer.normalize(group.number).canonicalKey
                             }
                             val formattedRowDate = precomputed?.formattedDate
-                                ?: dateFormatter.format(Date(group.latestTimestampMillis))
+                                ?: formatReferenceRecentTime(group.latestTimestampMillis)
                             val isNumberBlocked = groupCanonical.isNotBlank() && groupCanonical in blockedCanonicalSet
                             val isNumberTrusted = groupCanonical.isNotBlank() && groupCanonical in trustedCanonicalSet
                             val screeningLog = groupCanonical.takeIf { it.isNotBlank() }?.let { latestLogByCanonical[it] }
@@ -703,6 +975,7 @@ fun RecentsScreen(
                                 screeningLog?.classification == SpamClassification.SUSPECTED_SPAM ||
                                 screeningLog?.classification == SpamClassification.HIGH_CONFIDENCE_SPAM ||
                                 screeningLog?.classification == SpamClassification.SUSPECTED_SCAM
+                            val isSelectedRow = group.primaryId in selectedCallIds
 
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Box(
@@ -711,17 +984,32 @@ fun RecentsScreen(
                                         .combinedClickable(
                                             onLongClickLabel = "Number options",
                                             onLongClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                longPressGroupTarget = group
+                                                if (!isSelectionMode) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    longPressGroupTarget = group
+                                                }
                                             },
-                                            onClick = { selectedGroupForDetail = group }
+                                            onClick = {
+                                                if (isSelectionMode) {
+                                                    selectedCallIds = if (isSelectedRow) {
+                                                        selectedCallIds - group.primaryId
+                                                    } else {
+                                                        selectedCallIds + group.primaryId
+                                                    }
+                                                } else if (layoutMode == RecentsLayoutMode.CLASSIC) {
+                                                    if (group.number.isBlank()) selectedGroupForDetail = group
+                                                    else onCallClick(group.number)
+                                                } else {
+                                                    selectedGroupForDetail = group
+                                                }
+                                            }
                                         )
                                 ) {
                                     RecentCallItem(
                                         group = group,
                                         resolvedDisplayName = matchedContact?.displayName ?: group.displayName,
                                         isSavedContact = matchedContact != null,
-                                        photoUri = matchedContact?.photoUri,
+                                        photoUri = if (showContactPhotos) matchedContact?.photoUri else null,
                                         isStarred = matchedContact?.isStarred == true,
                                         phoneLabel = phoneLabel,
                                         simSlotNumber = simSlot,
@@ -730,6 +1018,10 @@ fun RecentsScreen(
                                         spamBadgeText = spamBadgeText,
                                         isSpamOrBlocked = isSpamWarning,
                                         isTrustedCaller = isNumberTrusted,
+                                        useUnifiedCallButton = layoutMode == RecentsLayoutMode.UNIFIED,
+                                        isSelectionMode = isSelectionMode,
+                                        isSelected = isSelectedRow,
+                                        onInfoClick = { selectedGroupForDetail = group },
                                         onCallClick = {
                                             if (group.number.isBlank()) selectedGroupForDetail = group
                                             else onCallClick(group.number)
@@ -740,7 +1032,7 @@ fun RecentsScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = 66.dp, end = 16.dp)
+                                            .padding(start = 68.dp, end = 16.dp)
                                             .height(0.5.dp)
                                             .background(palette.subtleOutline)
                                     )
@@ -751,6 +1043,65 @@ fun RecentsScreen(
                 }
             }
         }
+
+        // Batch Delete Bar during R21 Select mode
+        if (isSelectionMode && selectedCallIds.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 82.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(palette.endCallRed)
+                        .clickable(role = Role.Button) { showBatchDeleteConfirm = true }
+                        .padding(horizontal = 24.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        text = "Delete Selected (${selectedCallIds.size})",
+                        fontFamily = NeutralSansFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+    }
+
+    if (showBatchDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBatchDeleteConfirm = false },
+            containerColor = palette.bottomSheet,
+            title = { Text("Delete selected calls?", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            text = {
+                Text(
+                    "Remove ${selectedCallIds.size} selected call group(s) from your call log?",
+                    fontFamily = NeutralSansFamily,
+                    color = palette.secondaryText
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val toDelete = displayedCallLogs
+                        .filter { it.primaryId in selectedCallIds }
+                        .flatMap { it.records.map { rec -> rec.id } }
+                    scope.launch { callLogRepository.deleteCalls(toDelete) }
+                    showBatchDeleteConfirm = false
+                    isSelectionMode = false
+                    selectedCallIds = emptySet()
+                }) {
+                    Text("Delete", color = palette.missedCallRed, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchDeleteConfirm = false }) {
+                    Text("Cancel", color = palette.secondaryText)
+                }
+            }
+        )
     }
 
     // Call Detail Bottom Sheet
@@ -1198,6 +1549,10 @@ fun RecentCallItem(
     spamBadgeText: String? = null,
     isSpamOrBlocked: Boolean = false,
     isTrustedCaller: Boolean = false,
+    useUnifiedCallButton: Boolean = false,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onInfoClick: (() -> Unit)? = null,
     onCallClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1205,7 +1560,7 @@ fun RecentCallItem(
     val isMissed = group.direction == CallDirection.MISSED || group.direction == CallDirection.REJECTED
     val latestRecord = group.records.firstOrNull()
     val dateStr = formattedDate ?: remember(group.latestTimestampMillis) {
-        SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(group.latestTimestampMillis))
+        formatReferenceRecentTime(group.latestTimestampMillis)
     }
 
     val hasNonContactCallerId = !isSavedContact &&
@@ -1214,37 +1569,43 @@ fun RecentCallItem(
         !latestRecord?.cachedName.equals("Private number", ignoreCase = true) &&
         !latestRecord?.cachedName.equals("Unknown caller", ignoreCase = true)
 
-    val metadataParts = remember(group, resolvedDisplayName, isSavedContact, hasNonContactCallerId, latestRecord, phoneLabel, dateStr, spamBadgeText) {
+    val subtitleLabel = remember(group, isSavedContact, hasNonContactCallerId, latestRecord, phoneLabel, spamBadgeText) {
         buildList {
             if (!spamBadgeText.isNullOrBlank()) {
                 add(spamBadgeText)
             }
             if (hasNonContactCallerId) {
-                add("Caller ID")
-                if (group.number.isNotBlank()) add(group.number)
+                add(latestRecord?.cachedName.orEmpty())
             } else {
                 val typeOrLocation = phoneLabel?.takeIf { it.isNotBlank() }
                     ?: latestRecord?.geocodedLocation?.takeIf { it.isNotBlank() }
-                    ?: if (isSavedContact && group.number.isNotBlank()) "Mobile" else null
+                    ?: if (isSavedContact && group.number.isNotBlank()) "mobile" else null
                 if (typeOrLocation != null) add(typeOrLocation)
             }
-            add(dateStr)
-            val dur = latestRecord?.formattedDuration.orEmpty()
-            if (dur.isNotBlank()) add(dur)
-        }.joinToString(" · ")
+        }.joinToString(" · ").ifBlank { if (group.number.isNotBlank()) "phone" else "Unknown" }
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 62.dp)
-            .padding(start = 16.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+            .heightIn(min = 64.dp)
+            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (isSelectionMode) {
+            LineIcon(
+                iconRes = if (isSelected) R.drawable.ic_line_checkbox_checked else R.drawable.ic_line_checkbox_unchecked,
+                contentDescription = if (isSelected) "Selected" else "Not selected",
+                tint = if (isSelected) palette.characterPink else palette.tertiaryText,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+        }
+
         ContactAvatar(
             displayName = resolvedDisplayName,
             photoUri = photoUri,
-            size = 38.dp,
+            size = 40.dp,
             useDotMatrix = useDotMatrixAvatars,
             isMissed = isMissed || (isSpamOrBlocked && spamBadgeText?.contains("Spam", ignoreCase = true) == true)
         )
@@ -1268,7 +1629,7 @@ fun RecentCallItem(
                     text = resolvedDisplayName,
                     fontFamily = NeutralSansFamily,
                     fontSize = 16.sp,
-                    fontWeight = if (isMissed) FontWeight.Medium else FontWeight.Normal,
+                    fontWeight = FontWeight.Medium,
                     color = nameColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1278,7 +1639,7 @@ fun RecentCallItem(
                     Text(
                         text = "(${group.count})",
                         fontFamily = NeutralSansFamily,
-                        fontSize = 13.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.Normal,
                         color = if (isMissed) nameColor.copy(alpha = 0.85f) else palette.tertiaryText
                     )
@@ -1288,7 +1649,7 @@ fun RecentCallItem(
                         iconRes = R.drawable.ic_line_star_filled,
                         contentDescription = "Favorite",
                         tint = palette.accentPeach.copy(alpha = 0.85f),
-                        modifier = Modifier.size(12.dp)
+                        modifier = Modifier.size(11.dp)
                     )
                 }
                 if (isTrustedCaller && !isStarred) {
@@ -1296,12 +1657,12 @@ fun RecentCallItem(
                         iconRes = R.drawable.ic_line_shield_verified,
                         contentDescription = "Trusted caller",
                         tint = palette.incomingMint,
-                        modifier = Modifier.size(12.dp)
+                        modifier = Modifier.size(11.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1317,7 +1678,7 @@ fun RecentCallItem(
                     iconRes = dirIconRes,
                     contentDescription = null,
                     tint = dirTint,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(12.dp)
                 )
                 if (simSlotNumber != null) {
                     MinimalSimSlotBadge(slotNumber = simSlotNumber)
@@ -1328,9 +1689,9 @@ fun RecentCallItem(
                     else -> palette.tertiaryText
                 }
                 Text(
-                    text = metadataParts,
+                    text = subtitleLabel,
                     fontFamily = NeutralSansFamily,
-                    fontSize = 12.5.sp,
+                    fontSize = 13.sp,
                     color = metaColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1338,22 +1699,406 @@ fun RecentCallItem(
             }
         }
 
+        if (dateStr.isNotBlank()) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = dateStr,
+                style = androidx.compose.ui.text.TextStyle(
+                    fontFamily = NeutralSansFamily,
+                    fontSize = 13.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = palette.tertiaryText,
+                maxLines = 1
+            )
+        }
+
+        if (!isSelectionMode) {
+            if (useUnifiedCallButton) {
+                ViceCircleIconButton(
+                    iconRes = R.drawable.ic_line_call,
+                    contentDescription = "Call ${group.displayName}",
+                    visualSize = 34.dp,
+                    iconSize = 16.dp,
+                    containerColor = palette.secondarySurface,
+                    iconTint = palette.characterPink,
+                    showBorder = false,
+                    onClick = onCallClick
+                )
+            } else {
+                ViceCircleIconButton(
+                    iconRes = R.drawable.ic_line_info,
+                    contentDescription = "Info for ${group.displayName}",
+                    visualSize = 30.dp,
+                    iconSize = 16.dp,
+                    containerColor = palette.secondarySurface,
+                    iconTint = palette.characterPink,
+                    showBorder = false,
+                    onClick = onInfoClick ?: onCallClick
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentsEditPopover(
+    expanded: Boolean,
+    myProfile: MyProfileCard?,
+    hasCallLogs: Boolean,
+    onDismiss: () -> Unit,
+    onOpenMyCard: () -> Unit,
+    onEnterSelect: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenReminders: () -> Unit,
+    onClearHistory: () -> Unit,
+    onOpenHelpFeedback: () -> Unit
+) {
+    if (!expanded) return
+    val palette = LocalAuraPalette.current
+    Popup(
+        alignment = Alignment.TopStart,
+        offset = IntOffset(0, 12),
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 230.dp, max = 280.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(palette.secondarySurface)
+                .border(0.5.dp, palette.subtleOutline, RoundedCornerShape(20.dp))
+                .modalTouchBoundary()
+                .padding(vertical = 6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onOpenMyCard)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ContactAvatar(
+                    displayName = myProfile?.displayName?.takeIf { it != "Me" } ?: "My Card",
+                    photoUri = myProfile?.photoUri,
+                    size = 40.dp
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = myProfile?.displayName?.takeIf { it != "Me" } ?: "My Contact Card",
+                        fontFamily = NeutralSansFamily,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.primaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Name & Photo",
+                        fontFamily = NeutralSansFamily,
+                        fontSize = 12.5.sp,
+                        color = palette.secondaryText
+                    )
+                }
+            }
+            SheetHairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+            SheetActionRow(iconRes = R.drawable.ic_line_check, label = "Select", showDividerAfter = true, onClick = onEnterSelect)
+            SheetActionRow(iconRes = R.drawable.ic_line_settings, label = "Settings", showDividerAfter = false, onClick = onOpenSettings)
+            SheetActionRow(iconRes = R.drawable.ic_line_reminder, label = "Callback reminders", showDividerAfter = hasCallLogs, onClick = onOpenReminders)
+            if (hasCallLogs) {
+                SheetActionRow(
+                    iconRes = R.drawable.ic_line_delete,
+                    label = "Clear call history",
+                    iconTint = palette.missedCallRed,
+                    labelColor = palette.missedCallRed,
+                    showDividerAfter = false,
+                    onClick = onClearHistory
+                )
+            }
+            SheetActionRow(iconRes = R.drawable.ic_line_feedback, label = "Help and feedback", showDividerAfter = false, onClick = onOpenHelpFeedback)
+        }
+    }
+}
+
+@Composable
+private fun RecentsFilterLayoutPopover(
+    expanded: Boolean,
+    layoutMode: RecentsLayoutMode,
+    categoryFilter: RecentsCategoryFilter,
+    onDismiss: () -> Unit,
+    onSelectLayout: (RecentsLayoutMode) -> Unit,
+    onSelectCategory: (RecentsCategoryFilter) -> Unit,
+    onManageFiltering: () -> Unit
+) {
+    if (!expanded) return
+    val palette = LocalAuraPalette.current
+    Popup(
+        alignment = Alignment.TopEnd,
+        offset = IntOffset(0, 12),
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 248.dp, max = 290.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(palette.secondarySurface)
+                .border(0.5.dp, palette.subtleOutline, RoundedCornerShape(22.dp))
+                .modalTouchBoundary()
+                .padding(vertical = 10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                RecentsLayoutOptionCard(
+                    label = "Classic",
+                    selected = layoutMode == RecentsLayoutMode.CLASSIC,
+                    isUnifiedIcon = false,
+                    onClick = { onSelectLayout(RecentsLayoutMode.CLASSIC) },
+                    modifier = Modifier.weight(1f)
+                )
+                RecentsLayoutOptionCard(
+                    label = "Unified",
+                    selected = layoutMode == RecentsLayoutMode.UNIFIED,
+                    isUnifiedIcon = true,
+                    onClick = { onSelectLayout(RecentsLayoutMode.UNIFIED) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            SheetHairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+            RecentsCategoryFilter.entries.forEach { cat ->
+                val isSelected = categoryFilter == cat
+                val iconRes = when (cat) {
+                    RecentsCategoryFilter.CALLS -> R.drawable.ic_line_call
+                    RecentsCategoryFilter.UNKNOWN_CALLERS -> R.drawable.ic_line_person
+                    RecentsCategoryFilter.SPAM -> R.drawable.ic_line_shield
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 46.dp)
+                        .clickable(role = Role.RadioButton) { onSelectCategory(cat) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+                        if (isSelected) {
+                            LineIcon(
+                                iconRes = R.drawable.ic_line_check,
+                                contentDescription = "Selected",
+                                tint = palette.characterPink,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    LineIcon(
+                        iconRes = iconRes,
+                        contentDescription = null,
+                        tint = palette.primaryText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = cat.label,
+                        fontFamily = NeutralSansFamily,
+                        fontSize = 15.sp,
+                        color = palette.primaryText
+                    )
+                }
+            }
+            SheetHairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 46.dp)
+                    .clickable(role = Role.Button, onClick = onManageFiltering)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Spacer(modifier = Modifier.width(28.dp))
+                Text(
+                    text = "Manage Filtering",
+                    fontFamily = NeutralSansFamily,
+                    fontSize = 15.sp,
+                    color = palette.characterPink,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentsLayoutOptionCard(
+    label: String,
+    selected: Boolean,
+    isUnifiedIcon: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalAuraPalette.current
+    val strokeColor = if (selected) palette.characterPink else palette.tertiaryText
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .width(42.dp)
+                .height(70.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .border(1.5.dp, strokeColor, RoundedCornerShape(9.dp))
+                .padding(5.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (isUnifiedIcon) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        repeat(3) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(14.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(strokeColor.copy(alpha = 0.25f))
+                            )
+                        }
+                    }
+                    repeat(4) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(strokeColor.copy(alpha = 0.22f))
+                        )
+                    }
+                } else {
+                    repeat(6) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(strokeColor.copy(alpha = 0.28f))
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            fontFamily = NeutralSansFamily,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = palette.primaryText
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .size(20.dp)
                 .clip(CircleShape)
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = "Call ${group.displayName}",
-                    onClick = onCallClick
+                .background(if (selected) palette.characterPink else Color.Transparent)
+                .border(1.dp, if (selected) palette.characterPink else palette.tertiaryText, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                LineIcon(
+                    iconRes = R.drawable.ic_line_check,
+                    contentDescription = "Selected",
+                    tint = palette.background,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun UnifiedFavoritePosterCard(
+    contact: ContactItem,
+    poster: ContactPoster?,
+    showContactPhotos: Boolean,
+    useDotMatrixAvatars: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val palette = LocalAuraPalette.current
+    val cardShape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = Modifier.width(96.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(132.dp)
+                .clip(cardShape)
+                .background(palette.primarySurface)
+                .border(0.5.dp, palette.subtleOutline, cardShape)
+                .combinedClickable(
+                    onLongClick = onLongClick,
+                    onClick = onClick
                 ),
             contentAlignment = Alignment.Center
         ) {
+            if (poster != null) {
+                PosterSurface(
+                    poster = poster,
+                    name = "",
+                    applySystemBarsPadding = false,
+                    status = {},
+                    controls = {}
+                )
+            } else {
+                ContactAvatar(
+                    displayName = contact.displayName,
+                    photoUri = if (showContactPhotos) contact.photoUri else null,
+                    size = 56.dp,
+                    useDotMatrix = useDotMatrixAvatars
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.65f)
+                        )
+                    )
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
             LineIcon(
                 iconRes = R.drawable.ic_line_call,
-                contentDescription = "Call ${group.displayName}",
+                contentDescription = null,
                 tint = palette.secondaryText,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(11.dp)
+            )
+            Text(
+                text = contact.displayName,
+                fontFamily = NeutralSansFamily,
+                fontSize = 12.sp,
+                color = palette.primaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

@@ -84,11 +84,15 @@ import com.aura.phone.core.calllog.computeCallStatistics
 import com.aura.phone.core.calllog.formatStatisticsDuration
 import com.aura.phone.core.calllog.queryRawCallStatistics
 import com.aura.phone.core.contacts.ContactGroupItem
+import com.aura.phone.core.contacts.ContactAccountManager
+import com.aura.phone.core.contacts.ContactAccountOption
+import com.aura.phone.core.contacts.SimContactsImporter
 import com.aura.phone.core.designsystem.components.LineIcon
 import com.aura.phone.core.designsystem.components.SegmentedListItem
 import com.aura.phone.core.designsystem.components.SegmentedSectionLabel
 import com.aura.phone.core.designsystem.components.SheetGroupedSurface
 import com.aura.phone.core.designsystem.components.SheetHairlineDivider
+import com.aura.phone.core.designsystem.components.VicePillButton
 import com.aura.phone.core.designsystem.components.modalTouchBoundary
 import com.aura.phone.core.designsystem.components.safeNavigationAndImePadding
 import com.aura.phone.core.designsystem.theme.AuraPlatformTextStyle
@@ -101,7 +105,12 @@ import com.aura.phone.core.model.CallDirection
 import com.aura.phone.core.model.CallLogFilter
 import com.aura.phone.core.model.formatCallDuration
 import com.aura.phone.core.settings.AppSettings
+import com.aura.phone.core.settings.ContactOrderMode
+import com.aura.phone.core.settings.RecentsLayoutMode
 import com.aura.phone.core.settings.SettingsRepository
+import com.aura.phone.core.settings.ShareNamePhotoMode
+import com.aura.phone.core.settings.ShortNameMode
+import com.aura.phone.ui.contacts.indexContactPhones
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -115,7 +124,8 @@ internal fun SettingsSubpageHost(
     onNavigateBack: () -> Unit,
     onOpenPosterStudio: () -> Unit,
     onOpenDiagnostics: () -> Unit = {},
-    onOpenUpdates: () -> Unit = {}
+    onOpenUpdates: () -> Unit = {},
+    onOpenSubpage: (SettingsSubpage) -> Unit = {}
 ) {
     val palette = LocalAuraPalette.current
     val scope = rememberCoroutineScope()
@@ -129,6 +139,8 @@ internal fun SettingsSubpageHost(
         SettingsSubpage.CALL_SETTINGS -> "Call settings"
         SettingsSubpage.CALL_ACTIONS -> "Call actions"
         SettingsSubpage.CONTACTS_AND_CALLING -> "Contacts & calling"
+        SettingsSubpage.CONTACTS_SETTINGS -> "Contacts & layout"
+        SettingsSubpage.CONTACTS_ACCOUNTS -> "Contacts accounts"
         SettingsSubpage.NAVIGATION_GESTURES -> "Navigation & gestures"
         SettingsSubpage.SOUND_VIBRATION -> "Sound & vibration"
         SettingsSubpage.BACKUP_RESTORE -> "Backup & restore"
@@ -357,6 +369,285 @@ internal fun SettingsSubpageHost(
                                 }
                             }
                         }
+                    }
+                }
+
+                SettingsSubpage.CONTACTS_SETTINGS -> {
+                    item {
+                        val accounts by produceState<List<ContactAccountOption>>(emptyList()) {
+                            value = withContext(Dispatchers.IO) { ContactAccountManager.getAvailableAccounts(context) }
+                        }
+                        val contacts by app.contactsRepository.getContacts().collectAsState(initial = emptyList())
+                        var showMyInfoDialog by remember { mutableStateOf(false) }
+                        var showSimImportDialog by remember { mutableStateOf(false) }
+                        var isImportingSim by remember { mutableStateOf(false) }
+
+                        val myInfoName = remember(settings.myInfoContactId, contacts) {
+                            settings.myInfoContactId?.let { id -> contacts.firstOrNull { it.id == id }?.displayName }
+                                ?: "Automatic (Me profile)"
+                        }
+
+                        // R20 Recents & Tab Layout
+                        SegmentedSectionLabel("Phone layout mode")
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            RecentsLayoutMode.entries.forEachIndexed { idx, mode ->
+                                SegmentedListItem(
+                                    index = idx,
+                                    count = RecentsLayoutMode.entries.size,
+                                    onClick = { scope.launch { settingsRepository.setRecentsLayoutMode(mode) } }
+                                ) {
+                                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(mode.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                                            Text(
+                                                if (mode == RecentsLayoutMode.CLASSIC) "5-tab bar with Favourites & Voicemail" else "3-tab bar with Favourite Poster carousel",
+                                                fontFamily = NeutralSansFamily,
+                                                fontSize = 12.sp,
+                                                color = palette.secondaryText
+                                            )
+                                        }
+                                        if (settings.recentsLayoutMode == mode) {
+                                            LineIcon(R.drawable.ic_line_check, contentDescription = "Selected", tint = palette.characterPink, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // R26–R28 Contacts Accounts, Share Name & Photo, Show Contact Photos
+                        Spacer(Modifier.height(14.dp))
+                        SegmentedSectionLabel("Identity & photos")
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            SegmentedListItem(
+                                index = 0,
+                                count = 3,
+                                onClick = { onOpenSubpage(SettingsSubpage.CONTACTS_ACCOUNTS) }
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Contacts Accounts", fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                                        Text("${accounts.size} available account(s)", fontFamily = NeutralSansFamily, fontSize = 12.sp, color = palette.secondaryText)
+                                    }
+                                    Text("${accounts.size} ›", fontFamily = NeutralSansFamily, fontSize = 14.sp, color = palette.secondaryText)
+                                }
+                            }
+                            SegmentedListItem(
+                                index = 1,
+                                count = 3,
+                                onClick = {
+                                    val nextIdx = (ShareNamePhotoMode.entries.indexOf(settings.shareNamePhotoMode) + 1) % ShareNamePhotoMode.entries.size
+                                    scope.launch { settingsRepository.setShareNamePhotoMode(ShareNamePhotoMode.entries[nextIdx]) }
+                                }
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Share Name & Photo", fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                                    Text(settings.shareNamePhotoMode.label, fontFamily = NeutralSansFamily, fontSize = 14.sp, color = palette.secondaryText)
+                                }
+                            }
+                            SubpageToggleRow(2, 3, "Show Contact Photos", "Display thumbnails across Recents, Contacts & Search", settings.showContactPhotos) {
+                                scope.launch { settingsRepository.setShowContactPhotos(it) }
+                            }
+                        }
+
+                        // R26–R28 Sort Order, Display Order, Short Name
+                        Spacer(Modifier.height(14.dp))
+                        SegmentedSectionLabel("Sort & display order")
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            SegmentedListItem(
+                                index = 0,
+                                count = 3,
+                                onClick = {
+                                    val next = if (settings.contactSortOrder == ContactOrderMode.FIRST_LAST) ContactOrderMode.LAST_FIRST else ContactOrderMode.FIRST_LAST
+                                    scope.launch { settingsRepository.setContactSortOrder(next) }
+                                }
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Sort Order", fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                                    Text(settings.contactSortOrder.label, fontFamily = NeutralSansFamily, fontSize = 14.sp, color = palette.secondaryText)
+                                }
+                            }
+                            SegmentedListItem(
+                                index = 1,
+                                count = 3,
+                                onClick = {
+                                    val next = if (settings.contactDisplayOrder == ContactOrderMode.FIRST_LAST) ContactOrderMode.LAST_FIRST else ContactOrderMode.FIRST_LAST
+                                    scope.launch { settingsRepository.setContactDisplayOrder(next) }
+                                }
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Display Order", fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                                    Text(settings.contactDisplayOrder.label, fontFamily = NeutralSansFamily, fontSize = 14.sp, color = palette.secondaryText)
+                                }
+                            }
+                            SegmentedListItem(
+                                index = 2,
+                                count = 3,
+                                onClick = {
+                                    val entries = ShortNameMode.entries
+                                    val next = entries[(entries.indexOf(settings.shortNameMode) + 1) % entries.size]
+                                    scope.launch { settingsRepository.setShortNameMode(next) }
+                                }
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Short Name", fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                                    Text(settings.shortNameMode.label, fontFamily = NeutralSansFamily, fontSize = 14.sp, color = palette.secondaryText)
+                                }
+                            }
+                        }
+
+                        // R26–R28 My Info & SIM Import
+                        Spacer(Modifier.height(14.dp))
+                        SegmentedSectionLabel("My Card & SIM import")
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            SegmentedListItem(
+                                index = 0,
+                                count = 2,
+                                onClick = { showMyInfoDialog = true }
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("My Info", fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                                    Text("$myInfoName ›", fontFamily = NeutralSansFamily, fontSize = 14.sp, color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            SegmentedListItem(
+                                index = 1,
+                                count = 2,
+                                onClick = { if (!isImportingSim) showSimImportDialog = true }
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(if (isImportingSim) "Importing SIM Contacts…" else "Import SIM Contacts", fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.characterPink)
+                                        Text("Copy numbers from inserted SIM card(s)", fontFamily = NeutralSansFamily, fontSize = 12.sp, color = palette.secondaryText)
+                                    }
+                                    LineIcon(R.drawable.ic_line_sim, contentDescription = null, tint = palette.characterPink, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+
+                        if (showMyInfoDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showMyInfoDialog = false },
+                                containerColor = palette.bottomSheet,
+                                title = { Text("Choose My Info contact", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+                                text = {
+                                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        item {
+                                            SegmentedListItem(index = 0, count = contacts.size + 1, onClick = {
+                                                scope.launch { settingsRepository.setMyInfoContactId(null) }
+                                                showMyInfoDialog = false
+                                            }) {
+                                                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text("Automatic (Device Me Profile)", fontFamily = NeutralSansFamily, color = palette.primaryText)
+                                                    if (settings.myInfoContactId == null) LineIcon(R.drawable.ic_line_check, contentDescription = null, tint = palette.characterPink, modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        }
+                                        itemsIndexed(contacts) { idx, c ->
+                                            SegmentedListItem(index = idx + 1, count = contacts.size + 1, onClick = {
+                                                scope.launch { settingsRepository.setMyInfoContactId(c.id) }
+                                                showMyInfoDialog = false
+                                            }) {
+                                                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text(c.displayName, fontFamily = NeutralSansFamily, color = palette.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    if (settings.myInfoContactId == c.id) LineIcon(R.drawable.ic_line_check, contentDescription = null, tint = palette.characterPink, modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                confirmButton = { TextButton(onClick = { showMyInfoDialog = false }) { Text("Close", color = palette.secondaryText) } }
+                            )
+                        }
+
+                        if (showSimImportDialog) {
+                            val importTargets = accounts.ifEmpty {
+                                listOf(ContactAccountOption("", "", "Device only"))
+                            }
+                            AlertDialog(
+                                onDismissRequest = { showSimImportDialog = false },
+                                containerColor = palette.bottomSheet,
+                                title = { Text("Import SIM contacts to", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        importTargets.forEachIndexed { idx, acc ->
+                                            SegmentedListItem(
+                                                index = idx,
+                                                count = importTargets.size,
+                                                onClick = {
+                                                    showSimImportDialog = false
+                                                    isImportingSim = true
+                                                    scope.launch {
+                                                        val existingKeys = indexContactPhones(contacts).keys
+                                                        val result = SimContactsImporter.importIntoAccount(context, acc, existingKeys)
+                                                        isImportingSim = false
+                                                        val msg = result.errorMessage ?: "Imported ${result.importedCount} of ${result.totalFound} SIM contact(s)"
+                                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                    }
+                                                }
+                                            ) {
+                                                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text(acc.label, fontFamily = NeutralSansFamily, color = palette.primaryText)
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                confirmButton = { TextButton(onClick = { showSimImportDialog = false }) { Text("Cancel", color = palette.secondaryText) } }
+                            )
+                        }
+                    }
+                }
+
+                SettingsSubpage.CONTACTS_ACCOUNTS -> {
+                    item {
+                        val accounts by produceState<List<ContactAccountOption>>(emptyList()) {
+                            value = withContext(Dispatchers.IO) { ContactAccountManager.getAvailableAccounts(context) }
+                        }
+                        if (accounts.isEmpty()) {
+                            EmptySubpageCard("No device or synced contact accounts found.")
+                        } else {
+                            SegmentedSectionLabel("Accounts")
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                accounts.forEachIndexed { idx, acc ->
+                                    val isDefault = settings.hasDefaultContactAccountChoice &&
+                                        settings.defaultContactAccountName == acc.name &&
+                                        settings.defaultContactAccountType == acc.type
+                                    SegmentedListItem(
+                                        index = idx,
+                                        count = accounts.size,
+                                        onClick = { scope.launch { settingsRepository.setDefaultContactAccount(acc.name, acc.type) } }
+                                    ) {
+                                        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(acc.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                                                Text(
+                                                    if (acc.type.isBlank()) "Local storage" else acc.type,
+                                                    fontFamily = NeutralSansFamily,
+                                                    fontSize = 12.sp,
+                                                    color = palette.secondaryText
+                                                )
+                                            }
+                                            if (isDefault) {
+                                                Text("Default", fontFamily = NeutralSansFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.characterPink)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        VicePillButton(
+                            label = "Add Account",
+                            containerColor = palette.characterPink,
+                            contentColor = palette.background,
+                            showBorder = false,
+                            onClick = {
+                                val intent = Intent(android.provider.Settings.ACTION_ADD_ACCOUNT)
+                                runCatching { context.startActivity(intent) }.onFailure {
+                                    Toast.makeText(context, "Unable to open system account settings", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
                     }
                 }
 
