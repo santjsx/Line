@@ -28,8 +28,8 @@ android {
         applicationId = "com.aura.phone"
         minSdk = 29
         targetSdk = 35
-        versionCode = 39
-        versionName = "1.0.6"
+        versionCode = 40
+        versionName = "1.0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
