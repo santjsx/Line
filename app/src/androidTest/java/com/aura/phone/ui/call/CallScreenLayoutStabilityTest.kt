@@ -146,8 +146,6 @@ class CallScreenLayoutStabilityTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("More call controls").performClick()
-        composeRule.waitForIdle()
         composeRule.onNodeWithTag("call_control_add").performClick()
         assertEquals(1, addCallClicks)
 

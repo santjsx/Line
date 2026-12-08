@@ -8,6 +8,7 @@ import com.aura.phone.core.poster.model.ContactPoster
 import com.aura.phone.core.settings.CallScreenThemeId
 import com.aura.phone.core.settings.CustomCallThemeConfig
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun ActiveCallScreen(
     call: CallSnapshot,
@@ -24,6 +25,7 @@ fun ActiveCallScreen(
     availableAudioRoutes: Set<AudioRoute> = setOf(AudioRoute.EARPIECE, AudioRoute.SPEAKER),
     bluetoothDeviceName: String? = null,
     hasMultipleCalls: Boolean = false,
+    canAddCall: Boolean = true,
     onMuteToggle: () -> Unit,
     onHoldToggle: () -> Unit,
     onAudioRouteToggle: () -> Unit,
@@ -34,7 +36,6 @@ fun ActiveCallScreen(
     onAddCall: () -> Unit = {},
     onSwapCalls: () -> Unit = {},
     onMergeCalls: () -> Unit = {},
-    onVideoCall: () -> Unit = {},
     onOpenContact: () -> Unit = {},
     onSaveNote: (String) -> Unit = {},
     onBlockCaller: () -> Unit = {},
@@ -53,6 +54,7 @@ fun ActiveCallScreen(
         availableAudioRoutes = availableAudioRoutes,
         bluetoothDeviceName = bluetoothDeviceName,
         hasMultipleCalls = hasMultipleCalls,
+        canAddCall = canAddCall,
         reducedMotion = reducedMotion,
         onAnswer = {},
         onDecline = {},
@@ -63,7 +65,6 @@ fun ActiveCallScreen(
         onAddCall = onAddCall,
         onSwapCalls = onSwapCalls,
         onMergeCalls = onMergeCalls,
-        onVideoCall = onVideoCall,
         onDtmfDigitPress = onDtmfDigitPress,
         onDtmfDigitRelease = onDtmfDigitRelease,
         onOpenContact = onOpenContact,

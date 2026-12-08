@@ -147,7 +147,8 @@ class AdaptiveCallControlsUiTest {
 
         // Expanded & Keypad states remain responsive and adapted
         composeRule.onNodeWithContentDescription("More call controls").performClick()
-        composeRule.onNodeWithText("Block").assertIsDisplayed()
+        composeRule.onNodeWithText("Hold").assertIsDisplayed()
+        composeRule.onNodeWithText("Note").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Keypad").performClick()
         composeRule.onNodeWithTag("in_call_dtmf_5").assertIsDisplayed()
 

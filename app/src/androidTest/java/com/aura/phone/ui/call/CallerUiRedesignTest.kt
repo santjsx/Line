@@ -125,13 +125,14 @@ class CallerUiRedesignTest {
             }
         }
 
-        // 1. Outgoing / Dialing (exact 2x3 circular control grid)
+        // 1. Outgoing / Dialing (exact 2x3 circular control grid: Speaker - Add call - Mute / More - End - Keypad)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Calling…").assertIsDisplayed()
         composeRule.onNodeWithText("Lucia Caminos").assertIsDisplayed()
         composeRule.onNodeWithText("SIM 1").assertIsDisplayed()
         composeRule.onNodeWithTag("call_control_speaker").assertIsDisplayed()
-        composeRule.onNodeWithTag("call_control_video").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasTestTag("call_control_video")).assertCountEquals(0)
+        composeRule.onNodeWithTag("call_control_add").assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithTag("call_control_mute").assertIsDisplayed()
         composeRule.onNodeWithTag("call_control_more").assertIsDisplayed()
         composeRule.onNodeWithTag("call_control_end").assertIsDisplayed()
@@ -149,13 +150,13 @@ class CallerUiRedesignTest {
         composeRule.onNodeWithText("01:", substring = true).assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodesWithText("On call").fetchSemanticsNodes().size)
         val speakerBounds = composeRule.onNodeWithTag("call_control_speaker").getUnclippedBoundsInRoot()
-        val videoBounds = composeRule.onNodeWithTag("call_control_video").getUnclippedBoundsInRoot()
+        val addBounds = composeRule.onNodeWithTag("call_control_add").assertIsEnabled().getUnclippedBoundsInRoot()
         val muteBounds = composeRule.onNodeWithTag("call_control_mute").getUnclippedBoundsInRoot()
         val moreBounds = composeRule.onNodeWithTag("call_control_more").getUnclippedBoundsInRoot()
         val endBounds = composeRule.onNodeWithTag("call_control_end").getUnclippedBoundsInRoot()
         val keypadBounds = composeRule.onNodeWithTag("call_control_keypad").getUnclippedBoundsInRoot()
-        assertEquals(speakerBounds.top.value, videoBounds.top.value, 1f)
-        assertEquals(videoBounds.top.value, muteBounds.top.value, 1f)
+        assertEquals(speakerBounds.top.value, addBounds.top.value, 1f)
+        assertEquals(addBounds.top.value, muteBounds.top.value, 1f)
         assertEquals(moreBounds.top.value, endBounds.top.value, 1f)
         assertEquals(endBounds.top.value, keypadBounds.top.value, 1f)
         assertTrue(moreBounds.right <= endBounds.left && endBounds.right <= keypadBounds.left)
@@ -163,21 +164,19 @@ class CallerUiRedesignTest {
         val activeHeaderBounds = composeRule.onNodeWithTag("caller_identity_card").getUnclippedBoundsInRoot()
         saveScreenshot("caller_02_active")
 
-        // 3. Expanded controls ("More") preserves Hold, Add call, Contact, Note, Block without unsupported features
+        // 3. Expanded controls ("More") preserves Hold and Note cleanly without Contact, Block, or duplicate Add call
         composeRule.onNodeWithContentDescription("More call controls").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Hold").assertIsDisplayed()
-        composeRule.onNodeWithText("Add call").assertIsDisplayed()
-        composeRule.onNodeWithText("Contact").assertIsDisplayed()
         composeRule.onNodeWithText("Note").assertIsDisplayed()
-        composeRule.onNodeWithText("Block").assertIsDisplayed()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasTestTag("call_control_add")).assertCountEquals(1)
+        assertEquals(0, composeRule.onAllNodesWithText("Contact").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("Block").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("Video").fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodesWithText("Record").fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodesWithText("Live Translation", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodesWithText("Hold Assist", substring = true).fetchSemanticsNodes().size)
         saveScreenshot("caller_03_expanded")
-
-        composeRule.onNodeWithText("Contact").performClick()
-        assertEquals(1, contactClicks)
 
         // 4. Open DTMF Keypad while End stays anchored
         composeRule.onNodeWithContentDescription("Collapse call controls").performClick()
@@ -228,8 +227,10 @@ class CallerUiRedesignTest {
 
         composeRule.onNodeWithText("Call back").performClick()
         composeRule.onNodeWithText("Message").performClick()
+        composeRule.onNodeWithText("Contact").performClick()
         assertEquals(1, callBackClicks)
         assertEquals(1, messageClicks)
+        assertEquals(1, contactClicks)
 
         composeRule.runOnUiThread {
             isContactSaved = false
@@ -394,7 +395,8 @@ class CallerUiRedesignTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("call_control_speaker").assertIsDisplayed().assertIsEnabled()
-        composeRule.onNodeWithTag("call_control_video").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasTestTag("call_control_video")).assertCountEquals(0)
+        composeRule.onNodeWithTag("call_control_add").assertIsDisplayed().assertIsEnabled()
         composeRule.onNodeWithTag("call_control_mute").assertIsDisplayed().assertIsEnabled()
         composeRule.onNodeWithTag("call_control_more").assertIsDisplayed().assertIsEnabled()
         composeRule.onNodeWithTag("call_control_end").assertIsDisplayed().assertIsEnabled()
@@ -404,6 +406,6 @@ class CallerUiRedesignTest {
         composeRule.onNodeWithTag("call_control_more").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("call_control_hold").assertIsDisplayed().assertIsNotEnabled()
-        composeRule.onNodeWithTag("call_control_add").assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithTag("call_control_note").assertIsDisplayed().assertIsEnabled()
     }
 }

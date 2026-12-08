@@ -263,6 +263,7 @@ class CallActivity : ComponentActivity() {
                                 availableAudioRoutes = sessionState.availableAudioRoutes,
                                 bluetoothDeviceName = sessionState.bluetoothDeviceName,
                                 hasMultipleCalls = sessionState.calls.count { !it.state.isTerminated } > 1,
+                                canAddCall = sessionState.canAddCall,
                                 secondaryCall = uiState.secondaryCall,
                                 availableEndpoints = sessionState.availableEndpoints,
                                 activeEndpointId = sessionState.activeEndpointId,
@@ -315,7 +316,6 @@ class CallActivity : ComponentActivity() {
                                 onDisconnectConferenceParticipant = { childId ->
                                     callViewModel.onIntent(CallUiIntent.DisconnectConferenceChild(childId))
                                 },
-                                onVideoCall = { callViewModel.onIntent(CallUiIntent.UpgradeToVideo(activeCall.id)) },
                                 onDtmfDigitPress = { digit -> callViewModel.onIntent(CallUiIntent.PlayDtmf(activeCall.id, digit)) },
                                 onDtmfDigitRelease = { _ -> callViewModel.onIntent(CallUiIntent.StopDtmf(activeCall.id)) },
                                 onOpenContact = {
