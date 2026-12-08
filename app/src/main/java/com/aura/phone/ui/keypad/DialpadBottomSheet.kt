@@ -24,7 +24,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -45,17 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,6 +51,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -161,6 +161,23 @@ fun DialpadBottomSheetOverlay(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    var dialValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(applyDialpadWholeReplace(dialedNumber))
+    }
+
+    LaunchedEffect(dialedNumber) {
+        if (dialValue.text != dialedNumber) {
+            dialValue = applyDialpadWholeReplace(dialedNumber)
+        }
+    }
+
+    fun updateDialValue(next: TextFieldValue) {
+        val textChanged = next.text != dialValue.text
+        dialValue = next
+        if (textChanged) {
+            onDialedNumberChange(next.text)
+        }
+    }
 
     BackHandler(enabled = visible) {
         onDismiss()
@@ -465,16 +482,13 @@ fun DialpadBottomSheetOverlay(
                 }
 
                 // REGION A — Permanently Reserved Number Display & Editing Controls (fixed height)
-                val formatted = remember(dialedNumber) {
-                    if (dialedNumber.isEmpty()) "" else {
-                        val country = runCatching { Locale.getDefault().country.ifBlank { "US" } }.getOrDefault("US")
-                        PhoneNumberSanitizer.formatDisplayNumber(dialedNumber, country)
-                    }
+                val activeDialString = dialValue.text
+                val countryIso = remember {
+                    runCatching { Locale.getDefault().country.ifBlank { "US" } }.getOrDefault("US")
                 }
-                val numberScrollState = rememberScrollState()
-                LaunchedEffect(formatted) {
-                    if (formatted.isNotEmpty()) {
-                        numberScrollState.scrollTo(numberScrollState.maxValue)
+                val formatted = remember(activeDialString, countryIso) {
+                    if (activeDialString.isEmpty()) "" else {
+                        PhoneNumberSanitizer.formatDisplayNumber(activeDialString, countryIso)
                     }
                 }
 
@@ -483,24 +497,27 @@ fun DialpadBottomSheetOverlay(
                         .fillMaxWidth()
                         .height(numberDisplayHeight)
                         .testTag("dialpad_number_region")
-                        .trackLayoutStability("dialpad_number_region", stateLabel = "len=${dialedNumber.length}"),
+                        .trackLayoutStability("dialpad_number_region", stateLabel = "len=${activeDialString.length}"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val pasteLabel = stringResource(
-                        if (dialedNumber.isEmpty()) R.string.keypad_paste else R.string.keypad_replace
+                        if (activeDialString.isEmpty()) R.string.keypad_paste else R.string.keypad_replace
                     )
                     val pasteDescription = stringResource(
-                        if (dialedNumber.isEmpty()) R.string.keypad_paste else R.string.keypad_replace_from_clipboard
+                        if (activeDialString.isEmpty()) R.string.keypad_paste else R.string.keypad_replace_from_clipboard
                     )
                     fun pasteNumber() {
-                        val target = readPastedDialStringFromClipboard(context)
-                        if (target == null) {
-                            Toast.makeText(context, R.string.keypad_paste_invalid, Toast.LENGTH_SHORT).show()
-                        } else {
-                            if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            pastedSecretCode = target.takeIf { SpecialCodeDispatcher.classify(it) == SpecialCodeType.SECRET_CODE }
-                            onDialedNumberChange(target)
-                        }
+                        pasteValidatedNumber(
+                            context = context,
+                            onSuccess = { next ->
+                                if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                pastedSecretCode = next.text.takeIf { SpecialCodeDispatcher.classify(it) == SpecialCodeType.SECRET_CODE }
+                                updateDialValue(next)
+                            },
+                            onInvalid = {
+                                Toast.makeText(context, R.string.keypad_paste_invalid, Toast.LENGTH_SHORT).show()
+                            }
+                        )
                     }
                     val editSlotWidth = maxOf(60.dp, with(density) { 56.sp.toDp() })
                     Box(
@@ -522,44 +539,34 @@ fun DialpadBottomSheetOverlay(
                         )
                     }
 
-                    Box(
+                    val digitFontSize = when {
+                        formatted.length > 16 -> 22.sp
+                        formatted.length > 12 -> 28.sp
+                        else -> 34.sp
+                    }
+                    DialpadNumberField(
+                        value = dialValue,
+                        onValueChange = ::updateDialValue,
+                        textStyle = TextStyle(
+                            fontFamily = EditorialSerifFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = digitFontSize,
+                            lineHeight = (digitFontSize.value + 4f).sp,
+                            letterSpacing = (-0.5).sp,
+                            fontFeatureSettings = "tnum",
+                            platformStyle = AuraPlatformTextStyle,
+                            color = palette.primaryText,
+                            textAlign = TextAlign.Center
+                        ),
+                        selectionAccentColor = palette.characterPink,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .horizontalScroll(numberScrollState)
-                            .testTag("dialpad_number_display"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val digitFontSize = when {
-                            formatted.length > 16 -> 22.sp
-                            formatted.length > 12 -> 28.sp
-                            else -> 34.sp
-                        }
-                        Text(
-                            text = formatted.ifEmpty { " " },
-                            style = TextStyle(
-                                fontFamily = EditorialSerifFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = digitFontSize,
-                                lineHeight = 36.sp,
-                                letterSpacing = (-0.5).sp,
-                                fontFeatureSettings = "tnum",
-                                platformStyle = AuraPlatformTextStyle
-                            ),
-                            color = if (formatted.isEmpty()) Color.Transparent else palette.primaryText,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = if (formatted.isEmpty()) {
-                                Modifier.clearAndSetSemantics { }
-                            } else {
-                                Modifier
-                            }
-                        )
-                    }
+                            .testTag("dialpad_number_display")
+                    )
 
                     // Fixed 48dp Delete Slot (always reserves space; non-clickable and hidden from a11y when empty)
-                    val hasInput = dialedNumber.isNotEmpty()
+                    val hasInput = activeDialString.isNotEmpty()
                     Box(
                         modifier = Modifier
                             .width(editSlotWidth).fillMaxHeight()
@@ -573,11 +580,11 @@ fun DialpadBottomSheetOverlay(
                                             onLongClickLabel = "Clear number",
                                             onLongClick = {
                                                 if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                onDialedNumberChange("")
+                                                updateDialValue(applyDialpadClear())
                                             },
                                             onClick = {
                                                 if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onDialedNumberChange(dialedNumber.dropLast(1))
+                                                updateDialValue(applyDialpadBackspace(dialValue))
                                             }
                                         )
                                         .semantics { contentDescription = "Delete digit" }
@@ -642,7 +649,7 @@ fun DialpadBottomSheetOverlay(
                                         match = match,
                                         onSelect = {
                                             if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onDialedNumberChange(match.matchedPhone.number)
+                                            updateDialValue(applyDialpadWholeReplace(match.matchedPhone.number))
                                         },
                                         onCall = {
                                             if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -722,17 +729,15 @@ fun DialpadBottomSheetOverlay(
                                     onTap = {
                                         playKeyTone(key.digit)
                                         if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        if (dialedNumber.length < MAX_KEYPAD_LENGTH) {
-                                            onDialedNumberChange(dialedNumber + key.digit)
-                                        }
+                                        updateDialValue(applyDialpadDigitInsert(dialValue, key.digit.toString()))
                                     },
                                     onLongPress = {
                                         if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         when (key.digit) {
-                                            '0' -> if (dialedNumber.length < MAX_KEYPAD_LENGTH) onDialedNumberChange(dialedNumber + '+')
+                                            '0' -> updateDialValue(applyDialpadDigitInsert(dialValue, "+"))
                                             '1' -> onPlaceCall("voicemail", selectedSim)
-                                            '*' -> if (dialedNumber.length < MAX_KEYPAD_LENGTH) onDialedNumberChange(dialedNumber + ',')
-                                            '#' -> if (dialedNumber.length < MAX_KEYPAD_LENGTH) onDialedNumberChange(dialedNumber + ';')
+                                            '*' -> updateDialValue(applyDialpadDigitInsert(dialValue, ","))
+                                            '#' -> updateDialValue(applyDialpadDigitInsert(dialValue, ";"))
                                             in '2'..'9' -> {
                                                 if (speedSlot != null) {
                                                     onPlaceCall(speedSlot.number, selectedSim)

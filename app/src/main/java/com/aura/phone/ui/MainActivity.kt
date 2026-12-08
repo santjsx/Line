@@ -885,6 +885,7 @@ class MainActivity : ComponentActivity() {
                                             dialpadTonesEnabled = appSettings.dialpadTones,
                                             hapticEnabled = appSettings.hapticFeedback,
                                             hideDialpadLetters = appSettings.hideDialpadLetters,
+                                            onNumberChange = { dialedNumber = it },
                                             onSecretCodeDetected = { secretInput ->
                                                 val res = SpecialCodeDispatcher.dispatch(
                                                     context = this@MainActivity,

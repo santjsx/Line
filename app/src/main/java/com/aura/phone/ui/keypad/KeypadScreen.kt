@@ -16,7 +16,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
@@ -62,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -71,6 +71,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -95,6 +96,11 @@ import com.aura.phone.core.model.T9MatchResult
 import com.aura.phone.core.model.T9MatchType
 import com.aura.phone.core.search.T9SearchEngine
 import com.aura.phone.core.settings.SpeedDialSlot
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /**
  * Full-tab Keypad Screen matching R15 proportions with Vice City surfaces, T9 search,
@@ -113,13 +119,34 @@ fun KeypadScreen(
     hapticEnabled: Boolean = true,
     hideDialpadLetters: Boolean = false,
     onSecretCodeDetected: ((String) -> Unit)? = null,
-    onAddContact: ((String) -> Unit)? = null
+    onAddContact: ((String) -> Unit)? = null,
+    onNumberChange: ((String) -> Unit)? = null
 ) {
     val palette = LocalAuraPalette.current
     val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    var dialedNumber by rememberSaveable(initialNumber) { mutableStateOf(sanitizeDialedInput(initialNumber)) }
+    val sanitizedInitial = remember(initialNumber) { sanitizeDialedInput(initialNumber) }
+    var dialValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(applyDialpadWholeReplace(sanitizedInitial))
+    }
+    var lastSyncedInitial by rememberSaveable { mutableStateOf(sanitizedInitial) }
+    LaunchedEffect(sanitizedInitial) {
+        if (sanitizedInitial != lastSyncedInitial) {
+            lastSyncedInitial = sanitizedInitial
+            if (dialValue.text != sanitizedInitial) {
+                dialValue = applyDialpadWholeReplace(sanitizedInitial)
+            }
+        }
+    }
+    fun updateDialValue(next: TextFieldValue) {
+        val textChanged = next.text != dialValue.text
+        dialValue = next
+        if (textChanged) {
+            onNumberChange?.invoke(next.text)
+        }
+    }
+    val dialedNumber = dialValue.text
     var pastedSecretCode by rememberSaveable { mutableStateOf<String?>(null) }
     val initialSimIdx = remember(simAccounts, defaultSimId) {
         when {
@@ -130,6 +157,7 @@ fun KeypadScreen(
     }
     var selectedSimIndex by remember(simAccounts, defaultSimId) { mutableIntStateOf(initialSimIdx) }
     var t9Matches by remember { mutableStateOf<List<T9MatchResult>>(emptyList()) }
+    var latestSearchSeq by remember { mutableIntStateOf(0) }
 
     val selectedSim = simAccounts.getOrNull(selectedSimIndex) ?: simAccounts.firstOrNull()
 
@@ -166,7 +194,7 @@ fun KeypadScreen(
     }
 
     BackHandler(enabled = dialedNumber.isNotBlank()) {
-        dialedNumber = ""
+        updateDialValue(applyDialpadClear())
     }
 
     LaunchedEffect(dialedNumber) {
@@ -178,10 +206,24 @@ fun KeypadScreen(
     }
 
     LaunchedEffect(dialedNumber, t9SearchEngine) {
-        t9Matches = if (t9SearchEngine != null && dialedNumber.isNotBlank()) {
-            t9SearchEngine.search(dialedNumber)
-        } else {
-            emptyList()
+        val seq = ++latestSearchSeq
+        if (t9SearchEngine == null || dialedNumber.isBlank()) {
+            t9Matches = emptyList()
+            return@LaunchedEffect
+        }
+        try {
+            val results = withContext(Dispatchers.Default) {
+                t9SearchEngine.search(dialedNumber)
+            }
+            if (isActive && seq == latestSearchSeq) {
+                t9Matches = results
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            if (isActive && seq == latestSearchSeq) {
+                t9Matches = emptyList()
+            }
         }
     }
 
@@ -254,46 +296,39 @@ fun KeypadScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                 }
 
-                val formatted = remember(dialedNumber) {
+                val countryIso = remember {
+                    runCatching { Locale.getDefault().country.ifBlank { "US" } }.getOrDefault("US")
+                }
+                val formatted = remember(dialedNumber, countryIso) {
                     if (dialedNumber.isEmpty()) "" else {
-                        val defaultCountry = runCatching { java.util.Locale.getDefault().country.ifBlank { "US" } }.getOrDefault("US")
-                        PhoneNumberSanitizer.formatDisplayNumber(dialedNumber, defaultCountry)
+                        PhoneNumberSanitizer.formatDisplayNumber(dialedNumber, countryIso)
                     }
                 }
-                val numScroll = rememberScrollState()
-                LaunchedEffect(formatted) {
-                    if (formatted.isNotEmpty()) {
-                        numScroll.scrollTo(numScroll.maxValue)
-                    }
+                val numberFontSize = when {
+                    formatted.length > 14 -> 26.sp
+                    formatted.length > 10 -> 32.sp
+                    else -> 38.sp
                 }
 
-                Box(
+                DialpadNumberField(
+                    value = dialValue,
+                    onValueChange = ::updateDialValue,
+                    textStyle = TextStyle(
+                        fontFamily = EditorialSerifFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = numberFontSize,
+                        lineHeight = (numberFontSize.value + 4f).sp,
+                        fontFeatureSettings = "tnum",
+                        platformStyle = AuraPlatformTextStyle,
+                        color = palette.primaryText,
+                        textAlign = TextAlign.Center
+                    ),
+                    selectionAccentColor = palette.characterPink,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
-                        .horizontalScroll(numScroll),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = formatted.ifBlank { " " },
-                        style = TextStyle(
-                            fontFamily = EditorialSerifFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = when {
-                                formatted.length > 14 -> 26.sp
-                                formatted.length > 10 -> 32.sp
-                                else -> 38.sp
-                            },
-                            lineHeight = 42.sp,
-                            fontFeatureSettings = "tnum",
-                            platformStyle = AuraPlatformTextStyle
-                        ),
-                        color = if (formatted.isBlank()) Color.Transparent else palette.primaryText,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                        .testTag("keypad_number_display")
+                )
 
                 // Fixed-height action row: Paste / Add Number
                 Row(
@@ -304,14 +339,17 @@ fun KeypadScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     fun pasteFromClipboard() {
-                        val target = readPastedDialStringFromClipboard(context)
-                        if (target == null) {
-                            Toast.makeText(context, R.string.keypad_paste_invalid, Toast.LENGTH_SHORT).show()
-                        } else {
-                            if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            pastedSecretCode = target.takeIf { SpecialCodeDispatcher.classify(it) == SpecialCodeType.SECRET_CODE }
-                            dialedNumber = target
-                        }
+                        pasteValidatedNumber(
+                            context = context,
+                            onSuccess = { next ->
+                                if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                pastedSecretCode = next.text.takeIf { SpecialCodeDispatcher.classify(it) == SpecialCodeType.SECRET_CODE }
+                                updateDialValue(next)
+                            },
+                            onInvalid = {
+                                Toast.makeText(context, R.string.keypad_paste_invalid, Toast.LENGTH_SHORT).show()
+                            }
+                        )
                     }
 
                     if (dialedNumber.isNotBlank()) {
@@ -369,7 +407,7 @@ fun KeypadScreen(
                                     match = match,
                                     onClick = {
                                         if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        dialedNumber = match.matchedPhone.number
+                                        updateDialValue(applyDialpadWholeReplace(match.matchedPhone.number))
                                     },
                                     onDirectCall = {
                                         if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -404,17 +442,15 @@ fun KeypadScreen(
                                 onTap = {
                                     playTone(key.digit)
                                     if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (dialedNumber.length < 32) {
-                                        dialedNumber += key.digit
-                                    }
+                                    updateDialValue(applyDialpadDigitInsert(dialValue, key.digit.toString()))
                                 },
                                 onLongPress = {
                                     if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     when (key.digit) {
-                                        '0' -> if (dialedNumber.length < 32) dialedNumber += '+'
+                                        '0' -> updateDialValue(applyDialpadDigitInsert(dialValue, "+"))
                                         '1' -> onPlaceCall("voicemail", selectedSim)
-                                        '*' -> if (dialedNumber.length < 32) dialedNumber += ','
-                                        '#' -> if (dialedNumber.length < 32) dialedNumber += ';'
+                                        '*' -> updateDialValue(applyDialpadDigitInsert(dialValue, ","))
+                                        '#' -> updateDialValue(applyDialpadDigitInsert(dialValue, ";"))
                                         in '2'..'9' -> {
                                             if (speedSlot != null) {
                                                 onPlaceCall(speedSlot.number, selectedSim)
@@ -482,8 +518,8 @@ fun KeypadScreen(
                                 .combinedClickable(
                                     role = Role.Button,
                                     onLongClickLabel = "Clear number",
-                                    onLongClick = { dialedNumber = "" },
-                                    onClick = { dialedNumber = dialedNumber.dropLast(1) }
+                                    onLongClick = { updateDialValue(applyDialpadClear()) },
+                                    onClick = { updateDialValue(applyDialpadBackspace(dialValue)) }
                                 )
                                 .semantics {
                                     this.contentDescription = "Delete"
