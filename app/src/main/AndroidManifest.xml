@@ -39,10 +39,10 @@
         android:name=".AuraApplication"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/line_launcher"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@mipmap/line_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.AURAPhone"
         tools:targetApi="35">

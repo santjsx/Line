@@ -59,6 +59,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -869,13 +871,34 @@ internal fun SettingsSubpageHost(
                                 .padding(top = 8.dp, bottom = 20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Image(
-                                painter = painterResource(R.drawable.ic_aura_launcher),
-                                contentDescription = "$appName icon",
+                            Box(
                                 modifier = Modifier
                                     .size(64.dp)
                                     .clip(RoundedCornerShape(18.dp))
-                            )
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.line_icon_background),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            scaleX = 1.5f
+                                            scaleY = 1.5f
+                                        }
+                                )
+                                Image(
+                                    painter = painterResource(R.drawable.line_icon_foreground),
+                                    contentDescription = "$appName icon",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            scaleX = 1.5f
+                                            scaleY = 1.5f
+                                        }
+                                )
+                            }
                             Spacer(Modifier.height(14.dp))
                             Text(
                                 text = appName,

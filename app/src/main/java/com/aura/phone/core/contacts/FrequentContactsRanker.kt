@@ -123,7 +123,7 @@ object FrequentContactsShortcutManager {
         val dialpadShortcut = ShortcutInfo.Builder(context, "aura_shortcut_dialpad")
             .setShortLabel("Dialpad")
             .setLongLabel("Open Dialpad")
-            .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
+            .setIcon(Icon.createWithResource(context, R.mipmap.line_launcher))
             .setIntent(
                 Intent(Intent.ACTION_DIAL, Uri.parse("tel:"), context, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -144,7 +144,7 @@ object FrequentContactsShortcutManager {
                     ShortcutInfo.Builder(context, "aura_shortcut_freq_$idx")
                         .setShortLabel(item.displayName.take(25))
                         .setLongLabel("Call ${item.displayName}")
-                        .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
+                        .setIcon(Icon.createWithResource(context, R.mipmap.line_launcher))
                         .setIntent(callIntent)
                         .setRank(idx + 1)
                         .build()
