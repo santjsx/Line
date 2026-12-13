@@ -1,8 +1,11 @@
 package com.aura.phone
 
 import android.app.Application
+import android.app.NotificationManager
+import android.media.AudioManager
 import com.aura.phone.core.calllog.CallLogFastCache
 import com.aura.phone.core.calllog.CallLogRepository
+import com.aura.phone.core.calllog.MissedCallRingRepository
 import com.aura.phone.core.calllog.SystemCallLogRepository
 import com.aura.phone.core.contacts.ContactsRepository
 import com.aura.phone.core.contacts.SystemContactsRepository
@@ -82,6 +85,9 @@ class AuraApplication : Application() {
     lateinit var callLogRepository: CallLogRepository
         private set
 
+    lateinit var missedCallRingRepository: MissedCallRingRepository
+        private set
+
     lateinit var contactsRepository: ContactsRepository
         private set
 
@@ -128,12 +134,19 @@ class AuraApplication : Application() {
         appScope.launch { preloadAuraFonts(this@AuraApplication) }
         val telecom = getSystemService(android.telecom.TelecomManager::class.java)
         callingDiagnostics = CallingDiagnostics(this)
+        missedCallRingRepository = MissedCallRingRepository(this)
         callRegistry = CallRegistry(
             accountLabel = { handle ->
                 try { telecom?.getPhoneAccount(handle)?.label?.toString() } catch (_: SecurityException) { null }
             },
             bluetoothNameResolver = { device -> safeBluetoothDeviceName(device) },
-            diagnostics = callingDiagnostics
+            diagnostics = callingDiagnostics,
+            isDeviceSilentProvider = { isDeviceRingerSilent() },
+            onMissedCallCompleted = { data ->
+                if (missedCallRingRepository.recordMissedCall(data) != null) {
+                    (callLogRepository as? CallLogFastCache)?.refreshCallLogs()
+                }
+            }
         )
         telecomController = AndroidTelecomController(this, callRegistry, callingDiagnostics)
         callActionDispatcher = CallActionDispatcher(
@@ -147,7 +160,10 @@ class AuraApplication : Application() {
         callAudioFeedbackManager = CallAudioFeedbackManager(this)
         ringtoneVolumeManager = RingtoneVolumeManager(this)
         roleManagerHelper = RoleManagerHelper(this)
-        callLogRepository = SystemCallLogRepository(this)
+        callLogRepository = SystemCallLogRepository(
+            context = this,
+            missedCallRingRepository = missedCallRingRepository
+        )
         contactsRepository = SystemContactsRepository(this)
         t9SearchEngine = T9SearchEngine()
         posterRepository = LocalPosterRepository(this)
@@ -191,6 +207,17 @@ class AuraApplication : Application() {
                     prewarmPosterImage(this@AuraApplication, poster)
                 }
             }
+        }
+    }
+
+    private fun isDeviceRingerSilent(): Boolean {
+        val am = getSystemService(AudioManager::class.java)
+        if (am?.ringerMode == AudioManager.RINGER_MODE_SILENT) return true
+        val nm = getSystemService(NotificationManager::class.java)
+        return when (nm?.currentInterruptionFilter) {
+            NotificationManager.INTERRUPTION_FILTER_NONE,
+            NotificationManager.INTERRUPTION_FILTER_ALARMS -> true
+            else -> false
         }
     }
 

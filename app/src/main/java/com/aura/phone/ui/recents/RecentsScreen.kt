@@ -122,6 +122,8 @@ import com.aura.phone.core.model.CallGroup
 import com.aura.phone.core.model.CallLogFilter
 import com.aura.phone.core.model.ContactItem
 import com.aura.phone.core.model.SimAccount
+import com.aura.phone.core.model.formatMissedCallDisplayLabel
+import com.aura.phone.core.model.formatMissedRingSubtitlePart
 import com.aura.phone.core.poster.model.ContactPoster
 import com.aura.phone.core.screening.PhoneNumberNormalizer
 import com.aura.phone.core.screening.SpamShieldRepository
@@ -1569,7 +1571,13 @@ fun RecentCallItem(
         !latestRecord?.cachedName.equals("Private number", ignoreCase = true) &&
         !latestRecord?.cachedName.equals("Unknown caller", ignoreCase = true)
 
-    val subtitleLabel = remember(group, isSavedContact, hasNonContactCallerId, latestRecord, phoneLabel, spamBadgeText) {
+    val missedRingPart = if (group.direction == CallDirection.MISSED) {
+        formatMissedRingSubtitlePart(latestRecord, isGroupedMultiple = group.count > 1)
+    } else {
+        null
+    }
+
+    val subtitleLabel = remember(group, isSavedContact, hasNonContactCallerId, latestRecord, phoneLabel, spamBadgeText, missedRingPart) {
         buildList {
             if (!spamBadgeText.isNullOrBlank()) {
                 add(spamBadgeText)
@@ -1580,7 +1588,14 @@ fun RecentCallItem(
                 val typeOrLocation = phoneLabel?.takeIf { it.isNotBlank() }
                     ?: latestRecord?.geocodedLocation?.takeIf { it.isNotBlank() }
                     ?: if (isSavedContact && group.number.isNotBlank()) "mobile" else null
-                if (typeOrLocation != null) add(typeOrLocation)
+                if (typeOrLocation != null) {
+                    add(typeOrLocation)
+                } else if (missedRingPart != null) {
+                    add(if (group.number.isNotBlank()) "phone" else "Unknown")
+                }
+            }
+            if (missedRingPart != null) {
+                add(missedRingPart)
             }
         }.joinToString(" · ").ifBlank { if (group.number.isNotBlank()) "phone" else "Unknown" }
     }
@@ -2289,7 +2304,7 @@ private fun CallDetailBottomSheetContent(
                         val callLabel = when (record.direction) {
                             CallDirection.INCOMING -> "Incoming call"
                             CallDirection.OUTGOING -> "Outgoing call"
-                            CallDirection.MISSED -> "Missed call"
+                            CallDirection.MISSED -> formatMissedCallDisplayLabel(record)
                             CallDirection.REJECTED -> "Declined call"
                             CallDirection.BLOCKED -> "Blocked call"
                         }
@@ -2298,6 +2313,9 @@ private fun CallDetailBottomSheetContent(
                         val metaParts = buildList {
                             if (timeText.isNotBlank()) add(timeText)
                             if (record.formattedDuration.isNotBlank()) add(record.formattedDuration)
+                            if (record.direction == CallDirection.MISSED && record.missedRingCount != null && record.missedRingWasSilent) {
+                                add("Silent")
+                            }
                             if (slot != null) add("SIM$slot")
                         }.joinToString(" · ")
 

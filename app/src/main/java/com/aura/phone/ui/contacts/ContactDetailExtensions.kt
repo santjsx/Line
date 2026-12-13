@@ -63,6 +63,7 @@ import com.aura.phone.core.model.CallDirection
 import com.aura.phone.core.model.CallRecord
 import com.aura.phone.core.model.ContactItem
 import com.aura.phone.core.model.formatCallDuration
+import com.aura.phone.core.model.formatMissedCallDisplayLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -240,7 +241,7 @@ fun ContactCallHistorySheet(
                                         val dirLabel = when (record.direction) {
                                             CallDirection.OUTGOING -> "Outgoing call"
                                             CallDirection.INCOMING -> "Incoming call"
-                                            CallDirection.MISSED -> "Missed call"
+                                            CallDirection.MISSED -> formatMissedCallDisplayLabel(record)
                                             CallDirection.REJECTED -> "Declined call"
                                             CallDirection.BLOCKED -> "Blocked call"
                                         }
@@ -255,7 +256,10 @@ fun ContactCallHistorySheet(
                                         val durStr = if (record.durationSeconds > 0L) formatCallDuration(record.durationSeconds) else ""
                                         val metaRight = listOfNotNull(
                                             timeStr.takeIf { it.isNotBlank() },
-                                            durStr.takeIf { it.isNotBlank() }
+                                            durStr.takeIf { it.isNotBlank() },
+                                            if (record.direction == CallDirection.MISSED && record.missedRingCount != null && record.missedRingWasSilent) {
+                                                "Silent"
+                                            } else null
                                         ).joinToString(" · ")
                                         Row(
                                             modifier = Modifier

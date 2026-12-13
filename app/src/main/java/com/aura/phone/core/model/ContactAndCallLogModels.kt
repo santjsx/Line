@@ -38,7 +38,10 @@ data class CallRecord(
     val durationSeconds: Long,
     val direction: CallDirection,
     val simAccountId: String? = null,
-    val geocodedLocation: String? = null
+    val geocodedLocation: String? = null,
+    val missedRingCount: Int? = null,
+    val missedRingingDurationMillis: Long? = null,
+    val missedRingWasSilent: Boolean = false
 ) {
     val displayName: String
         get() = cachedName?.takeIf { it.isNotBlank() } ?: number.ifBlank { "Unknown Caller" }
@@ -55,6 +58,42 @@ data class CallRecord(
                 else -> "${secs}s"
             }
         }
+}
+
+internal const val ESTIMATED_RING_CYCLE_MS = 5_000L
+internal const val MIN_VALID_RINGING_MS = 500L
+internal const val MAX_VALID_RINGING_MS = 300_000L
+
+/**
+ * Estimates ring count from observed ringing duration when actual ringtone-cycle callbacks
+ * are unavailable from Android Telecom. Returns null if ringing data is unavailable or too brief.
+ */
+fun estimateRingCountFromDuration(ringingDurationMillis: Long): Int? {
+    if (ringingDurationMillis < MIN_VALID_RINGING_MS || ringingDurationMillis > MAX_VALID_RINGING_MS) {
+        return null
+    }
+    return ((ringingDurationMillis + ESTIMATED_RING_CYCLE_MS / 2L) / ESTIMATED_RING_CYCLE_MS)
+        .toInt()
+        .coerceAtLeast(1)
+}
+
+fun formatEstimatedRingCount(ringCount: Int?): String? {
+    if (ringCount == null || ringCount <= 0) return null
+    val unit = if (ringCount == 1) "ring" else "rings"
+    return "Est. $ringCount $unit"
+}
+
+fun formatMissedCallDisplayLabel(record: CallRecord): String {
+    if (record.direction != CallDirection.MISSED) return "Missed call"
+    val ringLabel = formatEstimatedRingCount(record.missedRingCount) ?: return "Missed call"
+    return "Missed call · $ringLabel"
+}
+
+fun formatMissedRingSubtitlePart(record: CallRecord?, isGroupedMultiple: Boolean): String? {
+    if (record == null || record.direction != CallDirection.MISSED) return null
+    val ringLabel = formatEstimatedRingCount(record.missedRingCount) ?: return null
+    val withSilent = if (record.missedRingWasSilent) "$ringLabel (silent)" else ringLabel
+    return if (isGroupedMultiple) "Latest: $withSilent" else withSilent
 }
 
 data class CallGroup(

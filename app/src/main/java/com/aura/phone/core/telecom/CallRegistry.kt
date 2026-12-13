@@ -23,6 +23,21 @@ import kotlinx.coroutines.flow.update
 import java.util.UUID
 
 /**
+ * Ringing duration and metadata captured for an incoming call that ended as [DisconnectCause.MISSED].
+ */
+data class MissedCallRingingData(
+    val callId: String,
+    val number: String,
+    val isNumberAllowed: Boolean,
+    val simAccountId: String?,
+    val callStartWallMillis: Long,
+    val callEndWallMillis: Long,
+    val hasExactCreationTime: Boolean,
+    val ringingDurationMillis: Long,
+    val wasSilent: Boolean
+)
+
+/**
  * Thread-safe authoritative registry mapping native Android Telecom [Call] objects to stable session IDs.
  * Serializes state updates, preserves monotonic timing & post-call summaries across rapid removals,
  * and publishes immutable [CallSessionState] via StateFlow.
@@ -32,7 +47,9 @@ class CallRegistry(
     private val bluetoothNameResolver: (android.bluetooth.BluetoothDevice?) -> String? = { null },
     private val elapsedRealtimeProvider: () -> Long = { safeElapsedRealtimeMillis() },
     private val wallClockProvider: () -> Long = { System.currentTimeMillis() },
-    private val diagnostics: CallingDiagnostics? = null
+    private val diagnostics: CallingDiagnostics? = null,
+    private val isDeviceSilentProvider: () -> Boolean = { false },
+    private val onMissedCallCompleted: ((MissedCallRingingData) -> Unit)? = null
 ) {
 
     companion object {
@@ -76,6 +93,22 @@ class CallRegistry(
         val lookupUri: String? = null
     )
 
+    private data class RingingTracker(
+        var isIncoming: Boolean = false,
+        var number: String = "",
+        var isNumberAllowed: Boolean = true,
+        var simAccountId: String? = null,
+        var callStartWallMillis: Long = 0L,
+        var hasExactCreationTime: Boolean = false,
+        var ringingStartedElapsedMs: Long? = null,
+        var accumulatedRingingMs: Long = 0L,
+        var wasEverConnected: Boolean = false,
+        var sawSimulatedRinging: Boolean = false,
+        var silentAtStart: Boolean? = null,
+        var silentAtEnd: Boolean = false,
+        var finalized: Boolean = false
+    )
+
     private val lock = Any()
     private val callToIdMap = LinkedHashMap<Call, String>()
     private val idToCallMap = LinkedHashMap<String, Call>()
@@ -86,6 +119,8 @@ class CallRegistry(
     private val callFinalDurations = HashMap<String, Long>()
     private val resolvedContactOverrides = HashMap<String, ContactOverride>()
     private val lastSnapshotsById = HashMap<String, CallSnapshot>()
+    private val ringingTrackers = HashMap<String, RingingTracker>()
+    private val pendingMissedEvents = ArrayList<MissedCallRingingData>(2)
     private val sessionListeners = java.util.concurrent.CopyOnWriteArrayList<(CallSessionState) -> Unit>()
 
     private val _sessionState = MutableStateFlow(CallSessionState())
@@ -102,6 +137,24 @@ class CallRegistry(
                 listener(snapshot)
             } catch (e: Throwable) {
                 Log.w(TAG, "Error in CallRegistry session listener", e)
+            }
+        }
+    }
+
+    private fun drainPendingMissedEventsLocked(): List<MissedCallRingingData> {
+        if (pendingMissedEvents.isEmpty()) return emptyList()
+        val copy = pendingMissedEvents.toList()
+        pendingMissedEvents.clear()
+        return copy
+    }
+
+    private fun notifyMissedEvents(events: List<MissedCallRingingData>) {
+        val callback = onMissedCallCompleted ?: return
+        events.forEach { event ->
+            try {
+                callback(event)
+            } catch (e: Throwable) {
+                Log.w(TAG, "Error in missed call ringing callback", e)
             }
         }
     }
@@ -138,12 +191,13 @@ class CallRegistry(
     }
 
     fun registerCall(call: Call): String {
-        val (id, snapshot) = synchronized(lock) {
+        val (id, snapshot, missedEvents) = synchronized(lock) {
             val regId = registerCallInternal(call)
             updateCallStateInternal()
-            regId to _sessionState.value
+            Triple(regId, _sessionState.value, drainPendingMissedEventsLocked())
         }
         notifySessionListeners(snapshot)
+        notifyMissedEvents(missedEvents)
         return id
     }
 
@@ -161,53 +215,58 @@ class CallRegistry(
 
         val callback = object : Call.Callback() {
             override fun onStateChanged(c: Call, state: Int) {
-                val emitted = synchronized(lock) {
+                val (emitted, missedEvents) = synchronized(lock) {
                     val prev = callbackReportedState.put(c, state) ?: lastObservedTelecomState[c]
                     diagnostics?.record("CB_STATE", newId, "onStateChanged $prev -> $state (call.state=${runCatching { readCallState(c) }.getOrDefault(-1)})")
                     updateCallStateInternal()
-                    _sessionState.value
+                    _sessionState.value to drainPendingMissedEventsLocked()
                 }
                 notifySessionListeners(emitted)
+                notifyMissedEvents(missedEvents)
             }
 
             override fun onDetailsChanged(c: Call, details: Call.Details) {
-                val emitted = synchronized(lock) {
+                val (emitted, missedEvents) = synchronized(lock) {
                     diagnostics?.record(
                         "CB_DETAILS",
                         newId,
                         "onDetailsChanged state=${runCatching { readCallState(c) }.getOrDefault(-1)} canHold=${details.can(Call.Details.CAPABILITY_HOLD)} canMute=${details.can(Call.Details.CAPABILITY_MUTE)}"
                     )
                     updateCallStateInternal()
-                    _sessionState.value
+                    _sessionState.value to drainPendingMissedEventsLocked()
                 }
                 notifySessionListeners(emitted)
+                notifyMissedEvents(missedEvents)
             }
 
             override fun onConferenceableCallsChanged(c: Call, conferenceableCalls: MutableList<Call>?) {
-                val emitted = synchronized(lock) {
+                val (emitted, missedEvents) = synchronized(lock) {
                     diagnostics?.record("CB_CONF", newId, "onConferenceableCallsChanged count=${conferenceableCalls?.size ?: 0}")
                     updateCallStateInternal()
-                    _sessionState.value
+                    _sessionState.value to drainPendingMissedEventsLocked()
                 }
                 notifySessionListeners(emitted)
+                notifyMissedEvents(missedEvents)
             }
 
             override fun onParentChanged(c: Call, parent: Call?) {
-                val emitted = synchronized(lock) {
+                val (emitted, missedEvents) = synchronized(lock) {
                     diagnostics?.record("CB_PARENT", newId, "onParentChanged hasParent=${parent != null}")
                     updateCallStateInternal()
-                    _sessionState.value
+                    _sessionState.value to drainPendingMissedEventsLocked()
                 }
                 notifySessionListeners(emitted)
+                notifyMissedEvents(missedEvents)
             }
 
             override fun onChildrenChanged(c: Call, children: MutableList<Call>?) {
-                val emitted = synchronized(lock) {
+                val (emitted, missedEvents) = synchronized(lock) {
                     diagnostics?.record("CB_CHILDREN", newId, "onChildrenChanged count=${children?.size ?: 0}")
                     updateCallStateInternal()
-                    _sessionState.value
+                    _sessionState.value to drainPendingMissedEventsLocked()
                 }
                 notifySessionListeners(emitted)
+                notifyMissedEvents(missedEvents)
             }
 
             override fun onCallDestroyed(c: Call) {
@@ -236,7 +295,7 @@ class CallRegistry(
     }
 
     fun reconcileCalls(liveCalls: List<Call>) {
-        val snapshot = synchronized(lock) {
+        val (snapshot, missedEvents) = synchronized(lock) {
             val liveSet = LinkedHashSet<Call>(liveCalls)
             val staleCalls = callToIdMap.keys.filter { it !in liveSet }
             staleCalls.forEach { stale ->
@@ -250,18 +309,20 @@ class CallRegistry(
                 }
             }
             updateCallStateInternal()
-            _sessionState.value
+            _sessionState.value to drainPendingMissedEventsLocked()
         }
         notifySessionListeners(snapshot)
+        notifyMissedEvents(missedEvents)
     }
 
     fun unregisterCall(call: Call) {
-        val snapshot = synchronized(lock) {
+        val (snapshot, missedEvents) = synchronized(lock) {
             unregisterCallInternal(call)
             updateCallStateInternal()
-            _sessionState.value
+            _sessionState.value to drainPendingMissedEventsLocked()
         }
         notifySessionListeners(snapshot)
+        notifyMissedEvents(missedEvents)
     }
 
     private fun unregisterCallInternal(call: Call) {
@@ -275,6 +336,7 @@ class CallRegistry(
             callFinalDurations.remove(id)
             resolvedContactOverrides.remove(id)
             lastSnapshotsById.remove(id)
+            ringingTrackers.remove(id)
 
             val callback = callCallbacks.remove(call)
             if (callback != null) {
@@ -306,6 +368,26 @@ class CallRegistry(
             previous?.disconnectReason
         }
         val duration = captureFinalDurationLocked(id, previous?.connectTimeMillis ?: details?.connectTimeMillis ?: 0L)
+        val presentation = details?.handlePresentation
+        val rawNumber = if (presentation == null || presentation == TelecomManager.PRESENTATION_ALLOWED) {
+            sanitizeCallerString(details?.handle?.schemeSpecificPart.orEmpty())
+        } else {
+            ""
+        }
+        val isIncoming = details?.callDirection == Call.Details.DIRECTION_INCOMING ||
+            previous?.isIncoming == true
+        updateRingingTrackerLocked(
+            id = id,
+            state = CallState.DISCONNECTED,
+            rawTelecomState = Call.STATE_DISCONNECTED,
+            isIncoming = isIncoming,
+            rawNumber = rawNumber.ifBlank { previous?.number.orEmpty() },
+            presentation = presentation,
+            details = details,
+            simAccountId = details?.accountHandle?.id ?: previous?.simAccount?.id,
+            connectTime = previous?.connectTimeMillis ?: details?.connectTimeMillis ?: 0L,
+            disconnectCauseCode = disconnectCause?.code ?: previous?.disconnectCauseCode
+        )
         if (previous != null) {
             return previous.copy(
                 state = CallState.DISCONNECTED,
@@ -450,6 +532,8 @@ class CallRegistry(
             callFinalDurations.clear()
             resolvedContactOverrides.clear()
             lastSnapshotsById.clear()
+            ringingTrackers.clear()
+            pendingMissedEvents.clear()
             _sessionState.value = CallSessionState()
             diagnostics?.record("CLEAR_ALL", null, "CallRegistry cleared")
             _sessionState.value
@@ -485,11 +569,12 @@ class CallRegistry(
     }
 
     fun updateCallState() {
-        val snapshot = synchronized(lock) {
+        val (snapshot, missedEvents) = synchronized(lock) {
             updateCallStateInternal()
-            _sessionState.value
+            _sessionState.value to drainPendingMissedEventsLocked()
         }
         notifySessionListeners(snapshot)
+        notifyMissedEvents(missedEvents)
     }
 
     private fun updateCallStateInternal() {
@@ -648,6 +733,19 @@ class CallRegistry(
             mapDisconnectCause(disconnectCauseObj)
         } else null
 
+        updateRingingTrackerLocked(
+            id = id,
+            state = state,
+            rawTelecomState = rawTelecomState,
+            isIncoming = isIncoming,
+            rawNumber = rawNumber,
+            presentation = presentation,
+            details = details,
+            simAccountId = simAccount?.id,
+            connectTime = connectTime,
+            disconnectCauseCode = disconnectCauseObj?.code
+        )
+
         return CallSnapshot(
             id = id,
             number = rawNumber,
@@ -749,6 +847,94 @@ class CallRegistry(
             networkCallerId = cnap,
             numberLabel = null
         )
+    }
+
+    private fun updateRingingTrackerLocked(
+        id: String,
+        state: CallState,
+        rawTelecomState: Int,
+        isIncoming: Boolean,
+        rawNumber: String,
+        presentation: Int?,
+        details: Call.Details?,
+        simAccountId: String?,
+        connectTime: Long,
+        disconnectCauseCode: Int?
+    ) {
+        val tracker = ringingTrackers.getOrPut(id) { RingingTracker() }
+        if (isIncoming) {
+            tracker.isIncoming = true
+        }
+        if (presentation != null) {
+            tracker.isNumberAllowed = presentation == TelecomManager.PRESENTATION_ALLOWED
+        }
+        if (tracker.isNumberAllowed && rawNumber.isNotBlank()) {
+            tracker.number = rawNumber
+        } else if (!tracker.isNumberAllowed) {
+            tracker.number = ""
+        }
+        if (!simAccountId.isNullOrBlank()) {
+            tracker.simAccountId = simAccountId
+        }
+        val creationMs = details?.creationTimeMillis ?: 0L
+        if (creationMs > 0L) {
+            tracker.callStartWallMillis = creationMs
+            tracker.hasExactCreationTime = true
+        } else if (tracker.callStartWallMillis <= 0L) {
+            tracker.callStartWallMillis = wallClockProvider()
+        }
+        if (rawTelecomState == Call.STATE_SIMULATED_RINGING) {
+            tracker.sawSimulatedRinging = true
+        }
+        if (state == CallState.ACTIVE || state == CallState.ON_HOLD || connectTime > 0L) {
+            tracker.wasEverConnected = true
+        }
+
+        if (state == CallState.RINGING_INCOMING) {
+            if (tracker.ringingStartedElapsedMs == null) {
+                val nowElapsed = elapsedRealtimeProvider()
+                if (nowElapsed > 0L) {
+                    tracker.ringingStartedElapsedMs = nowElapsed
+                }
+                if (tracker.silentAtStart == null) {
+                    tracker.silentAtStart = isDeviceSilentProvider()
+                }
+            }
+        } else {
+            val startedElapsed = tracker.ringingStartedElapsedMs
+            if (startedElapsed != null) {
+                val nowElapsed = elapsedRealtimeProvider()
+                if (nowElapsed > 0L) {
+                    tracker.accumulatedRingingMs += (nowElapsed - startedElapsed).coerceAtLeast(0L)
+                }
+                tracker.ringingStartedElapsedMs = null
+                tracker.silentAtEnd = isDeviceSilentProvider()
+            }
+        }
+
+        if (state == CallState.DISCONNECTED &&
+            disconnectCauseCode == DisconnectCause.MISSED &&
+            !tracker.finalized &&
+            tracker.isIncoming &&
+            !tracker.wasEverConnected
+        ) {
+            tracker.finalized = true
+            val wasSilent = tracker.sawSimulatedRinging ||
+                ((tracker.silentAtStart == true) && (tracker.silentAtEnd || isDeviceSilentProvider()))
+            pendingMissedEvents.add(
+                MissedCallRingingData(
+                    callId = id,
+                    number = tracker.number,
+                    isNumberAllowed = tracker.isNumberAllowed,
+                    simAccountId = tracker.simAccountId,
+                    callStartWallMillis = tracker.callStartWallMillis,
+                    callEndWallMillis = wallClockProvider(),
+                    hasExactCreationTime = tracker.hasExactCreationTime,
+                    ringingDurationMillis = tracker.accumulatedRingingMs,
+                    wasSilent = wasSilent
+                )
+            )
+        }
     }
 
     private fun extractNetworkCallerId(details: Call.Details?, presentation: Int): String? {

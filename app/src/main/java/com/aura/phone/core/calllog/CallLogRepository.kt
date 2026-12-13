@@ -48,7 +48,8 @@ interface CallLogRepository {
 class SystemCallLogRepository(
     private val context: Context,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val timeProvider: () -> Long = { System.currentTimeMillis() }
+    private val timeProvider: () -> Long = { System.currentTimeMillis() },
+    private val missedCallRingRepository: MissedCallRingRepository? = null
 ) : CallLogRepository, CallLogFastCache {
 
     companion object {
@@ -444,7 +445,8 @@ class SystemCallLogRepository(
                     )
                 }
             }
-            return QueryBatchResult(rawRecords, querySucceeded = true)
+            val enriched = missedCallRingRepository?.enrichRecords(rawRecords) ?: rawRecords
+            return QueryBatchResult(enriched, querySucceeded = true)
         } catch (e: SecurityException) {
             Log.e(TAG, "SecurityException querying CallLog", e)
             return QueryBatchResult(emptyList(), querySucceeded = false)
@@ -572,6 +574,9 @@ class SystemCallLogRepository(
                     val ts = (rObj["ts"] as? Number)?.toLong() ?: 0L
                     val dirName = (rObj["dir"] as? String) ?: CallDirection.INCOMING.name
                     val direction = runCatching { CallDirection.valueOf(dirName) }.getOrDefault(CallDirection.INCOMING)
+                    val ringCount = (rObj["rc"] as? Number)?.toInt()?.takeIf { it > 0 }
+                    val ringDurMs = (rObj["rd"] as? Number)?.toLong()?.takeIf { it > 0L }
+                    val ringSilent = (rObj["rs"] as? Boolean) ?: false
                     recs.add(
                         CallRecord(
                             id = id,
@@ -581,10 +586,14 @@ class SystemCallLogRepository(
                             durationSeconds = (rObj["dur"] as? Number)?.toLong() ?: 0L,
                             direction = direction,
                             simAccountId = (rObj["sim"] as? String)?.takeIf { it.isNotEmpty() },
-                            geocodedLocation = null
+                            geocodedLocation = null,
+                            missedRingCount = ringCount,
+                            missedRingingDurationMillis = ringDurMs,
+                            missedRingWasSilent = ringSilent
                         )
                     )
                 }
+                val finalRecs = missedCallRingRepository?.enrichRecords(recs) ?: recs
                 val primaryId = (obj["primaryId"] as? Number)?.toLong() ?: continue
                 val latestTs = (obj["ts"] as? Number)?.toLong() ?: 0L
                 val gDirName = (obj["dir"] as? String) ?: CallDirection.INCOMING.name
@@ -597,7 +606,7 @@ class SystemCallLogRepository(
                         latestTimestampMillis = latestTs,
                         direction = gDirection,
                         simAccountId = (obj["sim"] as? String)?.takeIf { it.isNotEmpty() },
-                        records = recs,
+                        records = finalRecs,
                         dateGroup = classifier.formatHeader(latestTs)
                     )
                 )
@@ -649,6 +658,15 @@ class SystemCallLogRepository(
                     sb.append(",\"dir\":\"").append(r.direction.name).append('"')
                     if (!r.simAccountId.isNullOrBlank()) {
                         sb.append(",\"sim\":\"").append(CallLogBackupService.escapeJson(r.simAccountId)).append('"')
+                    }
+                    if (r.missedRingCount != null && r.missedRingCount > 0) {
+                        sb.append(",\"rc\":").append(r.missedRingCount)
+                    }
+                    if (r.missedRingingDurationMillis != null && r.missedRingingDurationMillis > 0L) {
+                        sb.append(",\"rd\":").append(r.missedRingingDurationMillis)
+                    }
+                    if (r.missedRingWasSilent) {
+                        sb.append(",\"rs\":true")
                     }
                     sb.append('}')
                 }
@@ -855,6 +873,6 @@ class SystemCallLogRepository(
         } catch (e: Exception) {
             Log.e(TAG, "Error querying contact call history", e)
         }
-        result
+        missedCallRingRepository?.enrichRecords(result) ?: result
     }
 }
