@@ -4,8 +4,8 @@
   <p>A native Android dialer with custom contact posters and a distinctive Vice City-inspired interface.</p>
   <p>
     <a href="https://get-line.pages.dev">Website</a> ·
-    <a href="https://github.com/santjsx/Line/releases/download/v1.0.10/Line-v1.0.10.apk">Download APK (v1.0.10)</a> ·
-    <a href="https://github.com/santjsx/Line/releases/tag/v1.0.10">Release notes</a>
+    <a href="https://github.com/santjsx/Line/releases/download/v1.0.11/Line-v1.0.11.apk">Download APK (v1.0.11)</a> ·
+    <a href="https://github.com/santjsx/Line/releases/tag/v1.0.11">Release notes</a>
   </p>
 </div>
 
@@ -16,9 +16,9 @@
   <img src="docs/assets/screenshots/calling.webp" alt="Active call screen" width="205" />
 </p>
 
-## What's new in v1.0.10
+## What's new in v1.0.11
 
-The bottom navigation capsule now centers on the active icon and label in both the three-tab and five-tab layouts.
+In Recents, the selection capsule now stays centered on the active label when you switch between All and Missed.
 
 ## Features
 
