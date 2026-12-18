@@ -16,20 +16,20 @@ export interface ReleaseAssetInfo {
 }
 
 export const LINE_RELEASE: ReleaseAssetInfo = {
-  version: "1.0",
-  versionCode: 33,
+  version: "1.0.10",
+  versionCode: 43,
   minAndroid: "Android 10",
   minApi: 29,
   abi: "Universal APK",
-  apkName: "Line-v1.0.apk",
-  apkSizeLabel: "4.7 MB",
-  apkSizeBytes: 4906438,
-  apkSha256: "4d1859aca8c7d4d0ce573b522156b5f667fb05b51a97899fc6e8a2e53cf28ac8",
+  apkName: "Line-v1.0.10.apk",
+  apkSizeLabel: "5.28 MB",
+  apkSizeBytes: 5282909,
+  apkSha256: "56d93bd4770a48ce5d59b313c9170a54f3a395e5b91ff54c5e429517c8b496c5",
   siteUrl: "https://get-line.pages.dev",
   repoUrl: "https://github.com/santjsx/Line",
-  releasesLatestUrl: "https://github.com/santjsx/Line/releases/tag/v1.0",
+  releasesLatestUrl: "https://github.com/santjsx/Line/releases/tag/v1.0.10",
   apkDownloadUrl:
-    "https://github.com/santjsx/Line/releases/download/v1.0/Line-v1.0.apk",
+    "https://github.com/santjsx/Line/releases/download/v1.0.10/Line-v1.0.10.apk",
   noticesUrl:
     "https://github.com/santjsx/Line/blob/master/THIRD_PARTY_NOTICES.md",
 };
