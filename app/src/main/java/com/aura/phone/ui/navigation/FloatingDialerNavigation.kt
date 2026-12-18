@@ -197,8 +197,8 @@ fun FloatingDialerNavigation(
                     .clip(CircleShape)
                     .background(palette.floatingNav)
                     .border(0.5.dp, palette.subtleOutline, CircleShape)
-                    .then(capsule.indicator(selectedIndex, palette.selectedNav))
                     .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .then(capsule.indicator(selectedIndex, palette.selectedNav))
                     .testTag("floating_nav_bar"),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
