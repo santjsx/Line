@@ -25,6 +25,32 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PosterStudioViewModelTest {
     @Test
+    fun restoringDefaultDeletesOnlyTheContactPosterAndCanRetryAfterFailure() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val repo = mockk<PosterRepository>()
+            coEvery { repo.deletePosterByAssociation("Ada", 42L, "lookup/42") } returnsMany listOf(false, true)
+            val studio = PosterStudioViewModel(SavedStateHandle())
+            studio.open("session", repo, "Ada", PosterPresets.VICE_CITY.poster, 42L, "lookup/42")
+            runCurrent()
+
+            studio.close(save = true, inheritDefault = true)
+            runCurrent()
+            assertFalse(studio.state.value.finished)
+            assertNotNull(studio.state.value.error)
+            assertFalse(studio.state.value.busy)
+
+            studio.close(save = true, inheritDefault = true)
+            runCurrent()
+            assertTrue(studio.state.value.finished)
+            coVerify(exactly = 2) { repo.deletePosterByAssociation("Ada", 42L, "lookup/42") }
+            coVerify(exactly = 0) { repo.savePosterDetailed(any()) }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun continuousEditsUndoTogetherAndDraftSurvivesFailedSaveAndRecreation() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {

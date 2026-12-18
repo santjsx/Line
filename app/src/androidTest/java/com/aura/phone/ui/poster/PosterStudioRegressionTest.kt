@@ -47,6 +47,35 @@ class PosterStudioRegressionTest {
 
     @After fun cleanUp() { app.deleteSharedPreferences(prefsName) }
 
+    @Test fun removePosterFromMainEditorRestoresDefaultOnlyAfterConfirmation() {
+        runBlocking {
+            assertTrue(repo.savePoster(PosterPresets.VICE_CITY.poster))
+            assertTrue(repo.savePoster(PosterPresets.VICE_CITY.poster.copy(
+                id = "ada-poster", contactLookupKey = "contact-A", presetId = "custom"
+            )))
+        }
+        var saved = false
+        compose.setContent {
+            PosterStudioScreen(repo, contactLookupKey = "contact-A", contactName = "Ada",
+                onDismiss = {}, onSaved = { saved = true })
+        }
+        val action = "Remove poster and use default"
+        compose.waitUntil(5000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasText(action)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(action).performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        runBlocking { assertEquals("custom", repo.resolvePoster("contact-A").first().presetId) }
+        compose.onNodeWithText(action).performClick()
+        compose.onNodeWithText("Use default").performClick()
+        compose.waitUntil(5000) { saved }
+        runBlocking {
+            val reopened = LocalPosterRepository(isolated)
+            assertEquals(null, reopened.getPosterForContact("contact-A").first())
+            assertEquals("vice_city", reopened.resolvePoster("contact-A").first().presetId)
+        }
+    }
+
     @Test fun contactInheritsGlobalThenReopensItsOwnSavedPreset() {
         runBlocking { assertTrue(repo.savePoster(PosterPresets.VICE_CITY.poster)) }
         val session = mutableIntStateOf(0)

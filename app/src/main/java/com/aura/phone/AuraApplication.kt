@@ -2,6 +2,12 @@ package com.aura.phone
 
 import android.app.Application
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.UserManager
+import androidx.core.content.ContextCompat
 import android.media.AudioManager
 import com.aura.phone.core.calllog.CallLogFastCache
 import com.aura.phone.core.calllog.CallLogRepository
@@ -49,93 +55,12 @@ import kotlinx.coroutines.launch
 
 class AuraApplication : Application() {
 
-    lateinit var callingDiagnostics: CallingDiagnostics
-        private set
-
-    lateinit var callRegistry: CallRegistry
-        private set
-
-    lateinit var telecomController: TelecomController
-        private set
-
-    lateinit var callActionDispatcher: CallActionDispatcher
-        private set
-
-    lateinit var callNotificationManager: CallNotificationManager
-        private set
-
-    lateinit var presentationSurfaceAdapter: PresentationSurfaceAdapter
-        private set
-
-    lateinit var callPresentationCoordinator: CallPresentationCoordinator
-        private set
-
-    lateinit var proximityController: ProximityController
-        private set
-
-    lateinit var callAudioFeedbackManager: CallAudioFeedbackManager
-        private set
-
-    lateinit var ringtoneVolumeManager: RingtoneVolumeManager
-        private set
-
-    lateinit var roleManagerHelper: RoleManagerHelper
-        private set
-
-    lateinit var callLogRepository: CallLogRepository
-        private set
-
-    lateinit var missedCallRingRepository: MissedCallRingRepository
-        private set
-
-    lateinit var contactsRepository: ContactsRepository
-        private set
-
-    lateinit var t9SearchEngine: T9SearchEngine
-        private set
-
-    lateinit var posterRepository: PosterRepository
-        private set
-
-    lateinit var spamShieldRepository: SpamShieldRepository
-        private set
-
-    lateinit var reputationProvider: NumberReputationProvider
-        private set
-
-    lateinit var screeningDiagnostics: ScreeningDiagnostics
-        private set
-
-    lateinit var callScreeningCache: CallScreeningDecisionCache
-        private set
-
-    lateinit var callScreeningEngine: CallScreeningEngine
-        private set
-
-    lateinit var reminderRepository: ReminderRepository
-        private set
-
-    lateinit var settingsRepository: SettingsRepository
-        private set
-
-    lateinit var callExtrasRepository: CallExtrasRepository
-        private set
-
-    lateinit var ttsAnnouncer: TTSAnnouncer
-        private set
-
-    lateinit var otaUpdateManager: OtaUpdateManager
-        private set
-
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    override fun onCreate() {
-        super.onCreate()
-        appScope.launch { preloadAuraFonts(this@AuraApplication) }
+    // Telecom may start a completely cold process to screen a call. Keep its
+    // dependencies independent of the activity, audio and call-history setup.
+    val callingDiagnostics by lazy { CallingDiagnostics(this) }
+    val callRegistry by lazy {
         val telecom = getSystemService(android.telecom.TelecomManager::class.java)
-        callingDiagnostics = CallingDiagnostics(this)
-        missedCallRingRepository = MissedCallRingRepository(this)
-        callRegistry = CallRegistry(
+        CallRegistry(
             accountLabel = { handle ->
                 try { telecom?.getPhoneAccount(handle)?.label?.toString() } catch (_: SecurityException) { null }
             },
@@ -148,44 +73,28 @@ class AuraApplication : Application() {
                 }
             }
         )
-        telecomController = AndroidTelecomController(this, callRegistry, callingDiagnostics)
-        callActionDispatcher = CallActionDispatcher(
+    }
+    val telecomController: TelecomController by lazy { AndroidTelecomController(this, callRegistry, callingDiagnostics) }
+    val callActionDispatcher by lazy {
+        CallActionDispatcher(
             context = this,
             callRegistry = callRegistry,
             telecomController = telecomController,
-            diagnostics = callingDiagnostics
+            diagnostics = callingDiagnostics,
+            presentationCoordinator = callPresentationCoordinator
         )
-        callNotificationManager = CallNotificationManager(this)
-        proximityController = ProximityController(this)
-        callAudioFeedbackManager = CallAudioFeedbackManager(this)
-        ringtoneVolumeManager = RingtoneVolumeManager(this)
-        roleManagerHelper = RoleManagerHelper(this)
-        callLogRepository = SystemCallLogRepository(
-            context = this,
-            missedCallRingRepository = missedCallRingRepository
-        )
-        contactsRepository = SystemContactsRepository(this)
-        t9SearchEngine = T9SearchEngine()
-        posterRepository = LocalPosterRepository(this)
-        reputationProvider = LocalOnlyReputationProvider()
-        screeningDiagnostics = ScreeningDiagnostics()
-        callScreeningCache = CallScreeningDecisionCache()
-        spamShieldRepository = LocalSpamShieldRepository(this, reputationProvider = reputationProvider)
-        callScreeningEngine = CallScreeningEngine(
-            spamShieldRepository = spamShieldRepository,
-            contactsRepository = contactsRepository,
-            reputationProvider = reputationProvider,
-            diagnostics = screeningDiagnostics
-        )
-        reminderRepository = LocalReminderRepository(this)
-        settingsRepository = LocalSettingsRepository(this)
-        presentationSurfaceAdapter = AndroidPresentationSurfaceAdapter(
+    }
+    val callNotificationManager by lazy { CallNotificationManager(this) }
+    val presentationSurfaceAdapter: PresentationSurfaceAdapter by lazy {
+        AndroidPresentationSurfaceAdapter(
             context = this,
             notificationManager = callNotificationManager,
             diagnostics = callingDiagnostics,
             roleManagerHelper = roleManagerHelper
         )
-        callPresentationCoordinator = CallPresentationCoordinator(
+    }
+    val callPresentationCoordinator by lazy {
+        CallPresentationCoordinator(
             callRegistry = callRegistry,
             surface = presentationSurfaceAdapter,
             settingsRepository = settingsRepository,
@@ -193,12 +102,84 @@ class AuraApplication : Application() {
             diagnostics = callingDiagnostics,
             foregroundContextDetector = AndroidForegroundContextDetector(this)
         )
-        callActionDispatcher.presentationCoordinator = callPresentationCoordinator
-        callExtrasRepository = CallExtrasRepository(this)
-        ttsAnnouncer = TTSAnnouncer(this)
-        otaUpdateManager = OtaUpdateManager(this)
+    }
+    val proximityController by lazy { ProximityController(this) }
+    val callAudioFeedbackManager by lazy { CallAudioFeedbackManager(this) }
+    val ringtoneVolumeManager by lazy { RingtoneVolumeManager(this) }
+    val roleManagerHelper by lazy { RoleManagerHelper(this) }
+    val callLogRepository: CallLogRepository by lazy {
+        SystemCallLogRepository(this, missedCallRingRepository = missedCallRingRepository)
+    }
+    val missedCallRingRepository by lazy { MissedCallRingRepository(this) }
+    val contactsRepository: ContactsRepository by lazy { SystemContactsRepository(this) }
+    val t9SearchEngine by lazy { T9SearchEngine() }
+    val posterRepository: PosterRepository by lazy { LocalPosterRepository(this) }
+    val reputationProvider: NumberReputationProvider by lazy { LocalOnlyReputationProvider() }
+    val screeningDiagnostics by lazy { ScreeningDiagnostics() }
+    val callScreeningCache by lazy { CallScreeningDecisionCache() }
+    val spamShieldRepository: SpamShieldRepository by lazy {
+        LocalSpamShieldRepository(this, reputationProvider = reputationProvider)
+    }
+    val callScreeningEngine by lazy {
+        CallScreeningEngine(
+            spamShieldRepository = spamShieldRepository,
+            contactsRepository = contactsRepository,
+            reputationProvider = reputationProvider,
+            diagnostics = screeningDiagnostics
+        )
+    }
+    val reminderRepository: ReminderRepository by lazy { LocalReminderRepository(this) }
+    val settingsRepository: SettingsRepository by lazy { LocalSettingsRepository(this) }
+    val callExtrasRepository by lazy { CallExtrasRepository(this) }
+    val ttsAnnouncer by lazy { TTSAnnouncer(this) }
+    val otaUpdateManager by lazy { OtaUpdateManager(this) }
 
+    private val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+
+    override fun onCreate() {
+        super.onCreate()
+        val users = requireNotNull(getSystemService(UserManager::class.java))
+        if (users.isUserUnlocked) {
+            prepareForCalls()
+            return
+        }
+        // Direct Boot can load the process, but preferences and contacts must
+        // wait for credential storage. Registration and delivery are on main.
+        val unlock = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (users.isUserUnlocked) {
+                    unregisterReceiver(this)
+                    prepareForCalls()
+                }
+            }
+        }
+        ContextCompat.registerReceiver(this, unlock, IntentFilter(Intent.ACTION_USER_UNLOCKED),
+            ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (users.isUserUnlocked) {
+            unregisterReceiver(unlock)
+            prepareForCalls()
+        }
+    }
+
+    private fun prepareForCalls() {
+        // Do not block the main thread before Telecom can bind the screening
+        // service. Lazy access still works if a call beats the warm-up.
         appScope.launch {
+            callScreeningEngine
+            callPresentationCoordinator
+        }
+        android.os.Looper.myQueue().addIdleHandler {
+            ttsAnnouncer
+            false
+        }
+    }
+
+    // A call can be the only reason for this process to exist. Avoid scanning
+    // history, contacts and poster images until the dialer itself opens.
+    private val dialerWarmup by lazy {
+        appScope.launch {
+            otaUpdateManager
+            preloadAuraFonts(this@AuraApplication)
             (callLogRepository as? CallLogFastCache)?.warmCache()
             (contactsRepository as? SystemContactsRepository)?.warmCache()
             (posterRepository as? LocalPosterRepository)?.let { repo ->
@@ -208,6 +189,10 @@ class AuraApplication : Application() {
                 }
             }
         }
+    }
+
+    internal fun warmDialerCaches() {
+        dialerWarmup
     }
 
     private fun isDeviceRingerSilent(): Boolean {

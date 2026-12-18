@@ -908,6 +908,7 @@ class OtaUpdateManager(
             .putString(KEY_FEED_URL, cleanUrl)
             .putString(KEY_AUTH_TOKEN, cleanToken)
             .putBoolean(KEY_AUTO_CHECK, autoCheckEnabled)
+            .remove(KEY_LAST_CHECK)
             .remove(KEY_ETAG)
             .remove(KEY_CACHED_RELEASE_JSON)
             .remove(KEY_CACHED_MANIFEST_JSON)
@@ -1036,12 +1037,17 @@ class OtaUpdateManager(
         }
 
         val now = clockMillis()
+        var restoreCachedCheck = false
         if (!isManual) {
             if (!current.sourceConfig.autoCheckEnabled) return
             val retryAfterUntil = prefs.getLong(KEY_RETRY_AFTER_UNTIL, 0L)
             if (now < retryAfterUntil) return
             val lastCheck = prefs.getLong(KEY_LAST_CHECK, 0L)
-            if (lastCheck > 0L && (now - lastCheck) < CHECK_INTERVAL_MS) return
+            if (lastCheck > 0L && now - lastCheck in 0 until CHECK_INTERVAL_MS) {
+                // A process restart loses the dialog state but preserves the check interval.
+                if (current.phase !is OtaPhase.Idle || !prefs.contains(KEY_CACHED_RELEASE_JSON)) return
+                restoreCachedCheck = true
+            }
         }
 
         val generation = requestGeneration.incrementAndGet()
@@ -1052,12 +1058,22 @@ class OtaUpdateManager(
                 }
             }
             val cfg = _state.value.sourceConfig
-            val result = fetchLatestRelease(cfg)
-            val checkedAt = clockMillis()
+            val result = if (restoreCachedCheck) {
+                runCatching {
+                    resolveReleaseWithOptionalManifest(
+                        body = prefs.getString(KEY_CACHED_RELEASE_JSON, null) ?: return@launch,
+                        cachedManifestJson = prefs.getString(KEY_CACHED_MANIFEST_JSON, null),
+                        config = cfg,
+                        originHost = null,
+                        cacheOnly = true
+                    )
+                }
+            } else fetchLatestRelease(cfg)
+            val checkedAt = if (restoreCachedCheck) current.lastCheckedMillis ?: now else clockMillis()
             if (generation != requestGeneration.get()) return@launch
 
             result.onSuccess { release ->
-                prefs.edit().putLong(KEY_LAST_CHECK, checkedAt).apply()
+                if (!restoreCachedCheck) prefs.edit().putLong(KEY_LAST_CHECK, checkedAt).apply()
                 if (release == null) {
                     if (isManual || _state.value.phase !is OtaPhase.ReadyToInstall) {
                         _state.update {
@@ -1592,7 +1608,8 @@ class OtaUpdateManager(
         body: String,
         cachedManifestJson: String?,
         config: OtaSourceConfig,
-        originHost: String?
+        originHost: String?,
+        cacheOnly: Boolean = false
     ): OtaReleaseInfo? {
         val parsedGitHub = OtaVersionUtils.parseGitHubReleaseJson(
             json = body,
@@ -1606,6 +1623,7 @@ class OtaUpdateManager(
                 parsedGitHub.manifestAssetUrl
             })
             if (manifestUrl != null) {
+                if (cacheOnly && cachedManifestJson == null) return null
                 val manifestRaw = cachedManifestJson ?: fetchSmallJson(
                     url = manifestUrl,
                     acceptHeader = if (manifestUrl == parsedGitHub.manifestApiAssetUrl) "application/octet-stream" else "application/json",

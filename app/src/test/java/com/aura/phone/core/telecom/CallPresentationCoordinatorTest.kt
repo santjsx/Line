@@ -191,6 +191,52 @@ class CallPresentationCoordinatorTest {
     }
 
     @Test
+    fun sleepingPhoneWithoutKeyguardRetriesOnlyUntilTheScreenWakes() = runTest {
+        for (woke in listOf(false, true)) {
+            val registry = CallRegistry()
+            val surface = FakeSurfaceAdapter()
+            val coord = CallPresentationCoordinator(registry, surface, scope = backgroundScope)
+            coord.onDeviceStateChanged(isLocked = false, isScreenInteractive = false)
+            val id = registry.registerCall(mockCall(Call.STATE_RINGING))
+            val generation = coord.state.value.generation
+            assertEquals(1, surface.fullScreenLaunchCount)
+            if (woke) coord.onDeviceStateChanged(isLocked = false, isScreenInteractive = true)
+            advanceTimeBy(5000)
+            assertEquals(if (woke) 1 else 2, surface.fullScreenLaunchCount)
+            assertEquals(generation, coord.state.value.generation)
+            assertEquals(IntentValidationResult.VALID_LIVE, coord.onCallActivityCreated(id, generation))
+            coord.onCallActivityVisibilityChanged(true, id)
+            assertFalse(surface.isPopupVisible)
+        }
+    }
+
+    @Test
+    fun lockedWindowKeepsWakeupFallbackUntilVisible() = runTest {
+        for (interactive in listOf(true, false)) {
+            val registry = CallRegistry()
+            val surface = FakeSurfaceAdapter()
+            val coord = CallPresentationCoordinator(registry, surface, scope = backgroundScope)
+            coord.onDeviceStateChanged(isLocked = true, isScreenInteractive = interactive)
+            val id = registry.registerCall(mockCall(Call.STATE_RINGING))
+            coord.onCallAdded(id)
+            val generation = coord.state.value.generation
+            assertEquals(IntentValidationResult.VALID_LIVE, coord.onCallActivityCreated(id, generation))
+            coord.onDeviceStateChanged(isLocked = true, isScreenInteractive = true)
+            coord.reconcileNow("caller_details")
+            advanceTimeBy(800L)
+            coord.reconcileNow("network_details")
+            assertTrue(surface.popupUsesFsi)
+            assertEquals(1, surface.popupShowCount)
+            assertEquals(1, surface.fullScreenLaunchCount)
+            coord.onCallActivityVisibilityChanged(true, id)
+            assertFalse(surface.isPopupVisible)
+            coord.onDeviceStateChanged(isLocked = false, isScreenInteractive = true)
+            assertEquals(id, coord.state.value.lockedRingingCallId)
+            assertMutualExclusivityInvariant(coord, surface)
+        }
+    }
+
+    @Test
     fun lockedDeviceShowsOnlyFullscreenWithNoCompetingPopupWhenActivityAttaches() = runTest {
         val registry = CallRegistry()
         val surface = FakeSurfaceAdapter()

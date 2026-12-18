@@ -49,12 +49,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -65,11 +70,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1039,34 +1047,35 @@ fun ViceTopSegmentedPill(
 ) {
     val palette = LocalAuraPalette.current
     val reducedMotion = LocalReducedMotion.current
+    val capsule = remember(options.size) { SlidingCapsule() }
     Row(
         modifier = modifier
             .heightIn(min = 38.dp)
             .clip(CircleShape)
             .background(palette.primarySurface)
             .border(0.5.dp, palette.subtleOutline, CircleShape)
+            .then(capsule.indicator(selectedIndex, palette.interactiveSurface))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         options.forEachIndexed { idx, label ->
-            val selected = idx == selectedIndex
-            val pillBg by animateColorAsState(
-                targetValue = if (selected) palette.interactiveSurface else Color.Transparent,
-                animationSpec = tween(if (reducedMotion) 1 else 140),
-                label = "TopSegBg"
-            )
+            val isSelected = idx == selectedIndex
+            val interaction = remember { MutableInteractionSource() }
             val fg by animateColorAsState(
-                targetValue = if (selected) palette.primaryText else palette.secondaryText,
+                targetValue = if (isSelected) palette.primaryText else palette.secondaryText,
                 animationSpec = tween(if (reducedMotion) 1 else 140),
                 label = "TopSegFg"
             )
             Box(
                 modifier = Modifier
                     .heightIn(min = 32.dp)
-                    .clip(CircleShape)
-                    .background(pillBg)
-                    .clickable(role = Role.Tab) { onSelect(idx) }
+                    .then(capsule.tab(idx))
+                    .semantics { selected = isSelected }
+                    .tactilePressScale(interaction, reducedMotion, pressedScale = 0.96f)
+                    .clickable(interactionSource = interaction, indication = null, role = Role.Tab) {
+                        onSelect(idx)
+                    }
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -1074,7 +1083,7 @@ fun ViceTopSegmentedPill(
                     text = label,
                     fontFamily = NeutralSansFamily,
                     fontSize = 13.5.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontWeight = FontWeight.Medium,
                     color = fg,
                     maxLines = 1,
                     softWrap = false
@@ -1185,6 +1194,32 @@ fun ViceInlineSearchBar(
             }
         } else {
             Spacer(modifier = Modifier.width(8.dp))
+        }
+    }
+}
+
+// Draw once behind the row. Measured tab bounds account for label widths, padding and RTL.
+internal class SlidingCapsule {
+    private val bounds = mutableStateMapOf<Int, Rect>()
+
+    fun tab(index: Int) = Modifier.onPlaced { bounds[index] = it.boundsInParent() }
+
+    @Composable
+    fun indicator(index: Int, color: Color): Modifier {
+        val reducedMotion = LocalReducedMotion.current
+        val position by animateFloatAsState(
+            targetValue = index.toFloat(),
+            animationSpec = tween(if (reducedMotion) 0 else 240),
+            label = "Selected tab"
+        )
+        return Modifier.drawBehind {
+            if (index < 0) return@drawBehind
+            val progress = position
+            val left = progress.toInt()
+            val start = bounds[left] ?: return@drawBehind
+            val end = bounds[left + 1] ?: start
+            val rect = lerp(start, end, progress - left)
+            drawRoundRect(color, rect.topLeft, rect.size, CornerRadius(rect.height / 2f))
         }
     }
 }

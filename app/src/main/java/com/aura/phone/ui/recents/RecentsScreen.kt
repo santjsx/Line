@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -113,6 +114,7 @@ import com.aura.phone.ui.contacts.formatTimelineDayHeading
 import com.aura.phone.core.designsystem.theme.BottomSheetTopShape
 import com.aura.phone.core.designsystem.theme.EditorialSerifFamily
 import com.aura.phone.core.designsystem.theme.LocalAuraPalette
+import com.aura.phone.core.designsystem.theme.LocalReducedMotion
 import com.aura.phone.core.designsystem.theme.ManropeDisplayFamily
 import com.aura.phone.core.designsystem.theme.NeutralSansFamily
 import com.aura.phone.core.designsystem.theme.SuggestedCardShape
@@ -431,6 +433,7 @@ fun RecentsScreen(
     onOpenContact: (ContactItem) -> Unit = {}
 ) {
     val palette = LocalAuraPalette.current
+    val reducedMotion = LocalReducedMotion.current
     val haptic = LocalHapticFeedback.current
     var selectedFilter by remember { mutableStateOf(CallLogFilter.ALL) }
     var categoryFilter by remember { mutableStateOf(RecentsCategoryFilter.CALLS) }
@@ -979,7 +982,12 @@ fun RecentsScreen(
                                 screeningLog?.classification == SpamClassification.SUSPECTED_SCAM
                             val isSelectedRow = group.primaryId in selectedCallIds
 
-                            Column(modifier = Modifier.fillMaxWidth()) {
+                            val rowMotion = if (reducedMotion) Modifier else Modifier.animateItem(
+                                fadeInSpec = tween(160),
+                                placementSpec = tween(220),
+                                fadeOutSpec = tween(120)
+                            )
+                            Column(modifier = Modifier.fillMaxWidth().then(rowMotion)) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()

@@ -28,8 +28,8 @@ android {
         applicationId = "com.aura.phone"
         minSdk = 29
         targetSdk = 35
-        versionCode = 41
-        versionName = "1.0.8"
+        versionCode = 42
+        versionName = "1.0.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -111,7 +111,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.text.google.fonts)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
+    // Only VisualVerificationCaptureTest needs the extended icon set. Keep its
+    // dex out of the app Android must load for a cold incoming call.
+    androidTestImplementation(libs.androidx.compose.material.icons.extended)
 
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.coroutines.core)

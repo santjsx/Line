@@ -88,7 +88,12 @@ jobs:
           APK_PATH="app/build/outputs/apk/release/Line-v${VERSION_NAME}.apk"
           MANIFEST_PATH="app/build/outputs/apk/release/update-manifest.json"
           if ! gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release create "${GITHUB_REF_NAME}" --title "Line ${GITHUB_REF_NAME}" --generate-notes
+            NOTES="docs/releases/${GITHUB_REF_NAME}.md"
+            if [[ -s "$NOTES" ]]; then
+              gh release create "${GITHUB_REF_NAME}" --title "Line ${GITHUB_REF_NAME}" --notes-file "$NOTES"
+            else
+              gh release create "${GITHUB_REF_NAME}" --title "Line ${GITHUB_REF_NAME}" --generate-notes
+            fi
           fi
           gh release upload "${GITHUB_REF_NAME}" "$APK_PATH" "$MANIFEST_PATH" --clobber
 

@@ -64,8 +64,6 @@ class AuraCallScreeningService : CallScreeningService() {
                 return
             }
 
-            val screeningEngine = app.callScreeningEngine
-            val spamShieldRepo = app.spamShieldRepository
             val rawNumber = callDetails.handle?.schemeSpecificPart
 
             val isEmergency = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -85,7 +83,7 @@ class AuraCallScreeningService : CallScreeningService() {
             }
 
             serviceScope.launch {
-                val settings = runCatching { spamShieldRepo.getSettings().first() }
+                val settings = runCatching { app.spamShieldRepository.getSettings().first() }
                     .getOrElse { ScreeningSettings() }
 
                 val request = ScreeningRequest(
@@ -99,7 +97,7 @@ class AuraCallScreeningService : CallScreeningService() {
 
                 val decision = try {
                     withTimeout(SCREENING_DEADLINE_MS) {
-                        screeningEngine.evaluate(request)
+                        app.callScreeningEngine.evaluate(request)
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Screening evaluation failed or reached internal deadline; failing open.", e)
@@ -125,7 +123,7 @@ class AuraCallScreeningService : CallScreeningService() {
                 // Persist audit log for filtered/warned calls if history retention is enabled
                 if (decision.action != ScreeningAction.ALLOW && settings.keepBlockedCallHistory) {
                     val norm = PhoneNumberNormalizer.normalize(rawNumber)
-                    spamShieldRepo.addScreeningLog(
+                    app.spamShieldRepository.addScreeningLog(
                         ScreeningLogEntry(
                             id = UUID.randomUUID().toString(),
                             number = rawNumber ?: "Private / Unknown",

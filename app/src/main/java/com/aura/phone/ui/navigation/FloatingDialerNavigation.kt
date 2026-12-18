@@ -2,10 +2,6 @@ package com.aura.phone.ui.navigation
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -54,6 +48,7 @@ import kotlinx.coroutines.CancellationException
 import com.aura.phone.R
 import com.aura.phone.core.designsystem.components.DotGridKeypadIcon
 import com.aura.phone.core.designsystem.components.LineIcon
+import com.aura.phone.core.designsystem.components.SlidingCapsule
 import com.aura.phone.core.designsystem.components.tactilePressScale
 import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import com.aura.phone.core.designsystem.theme.LocalReducedMotion
@@ -192,6 +187,8 @@ fun FloatingDialerNavigation(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val capsule = remember(layoutMode) { SlidingCapsule() }
+            val selectedIndex = navTabs.indexOfFirst { it.first == selectedDestination }
             // Floating pill navigation bar matching R01 (5 tabs Classic) / R19 (3 tabs Unified)
             Row(
                 modifier = Modifier
@@ -200,24 +197,19 @@ fun FloatingDialerNavigation(
                     .clip(CircleShape)
                     .background(palette.floatingNav)
                     .border(0.5.dp, palette.subtleOutline, CircleShape)
+                    .then(capsule.indicator(selectedIndex, palette.selectedNav))
                     .padding(horizontal = 4.dp, vertical = 4.dp)
                     .testTag("floating_nav_bar"),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                navTabs.forEach { (dest, label) ->
+                navTabs.forEachIndexed { index, (dest, label) ->
                     val isSelected = dest == selectedDestination
                     val tabInteraction = remember { MutableInteractionSource() }
-                    val pressed by tabInteraction.collectIsPressedAsState()
-
-                    val capsuleColor by animateColorAsState(
-                        targetValue = when {
-                            isSelected -> palette.selectedNav
-                            pressed -> palette.interactiveSurface.copy(alpha = 0.55f)
-                            else -> Color.Transparent
-                        },
-                        animationSpec = tween(if (reducedMotion) 1 else 140),
-                        label = "NavCapsuleColor"
+                    val labelTint by animateColorAsState(
+                        targetValue = if (isSelected) palette.characterPink else palette.secondaryText,
+                        animationSpec = tween(if (reducedMotion) 0 else 160),
+                        label = "NavLabelTint"
                     )
                     val contentTint by animateColorAsState(
                         targetValue = if (isSelected) palette.characterPink else palette.primaryText,
@@ -229,13 +221,13 @@ fun FloatingDialerNavigation(
                         modifier = Modifier
                             .weight(1f)
                             .height(52.dp)
+                            .then(capsule.tab(index))
                             .then(
                                 if (dest == MainDestination.KEYPAD) Modifier.testTag("nav_dialpad_fab")
                                 else Modifier
                             )
                             .tactilePressScale(tabInteraction, reducedMotion, pressedScale = 0.96f)
                             .clip(CircleShape)
-                            .background(capsuleColor)
                             .clickable(
                                 interactionSource = tabInteraction,
                                 indication = null,
@@ -285,8 +277,8 @@ fun FloatingDialerNavigation(
                                 fontFamily = NeutralSansFamily,
                                 fontSize = 10.sp,
                                 lineHeight = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (isSelected) palette.characterPink else palette.secondaryText,
+                                fontWeight = FontWeight.Medium,
+                                color = labelTint,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Clip

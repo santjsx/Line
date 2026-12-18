@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import com.aura.phone.R
@@ -249,7 +250,6 @@ class CallNotificationManager(private val context: Context) {
             .build()
 
         val alreadyAlertedThisCall = lastIncomingAlertedCallId == call.id
-        lastIncomingAlertedCallId = call.id
 
         val builder = NotificationCompat.Builder(context, CHANNEL_INCOMING_ID)
             .setSmallIcon(R.drawable.ic_notification_call)
@@ -267,27 +267,44 @@ class CallNotificationManager(private val context: Context) {
                     person,
                     declinePendingIntent,
                     answerPendingIntent
-                )
+                ).setAnswerButtonColorHint(0xFF2B8F63.toInt())
+                    .setDeclineButtonColorHint(0xFFD94356.toInt())
             )
-            .setColor(0xFFC16AA9.toInt())
+            .setColor(0xFF2B8F63.toInt())
 
-        // Only attach FullScreenIntent when phone state calls for full-screen wakeup fallback.
-        // Unlocked incoming calls use the heads-up notification only so full-screen + popup never show together.
-        if (useFullScreenIntent) {
+        // Android 14+ presents an expanded CallStyle heads-up while in use. Without
+        // an FSI or foreground service, Android can reject CallStyle and group the
+        // ordinary fallback with missed calls. Never directly launch over another app.
+        val systemHeadsUp = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            !useFullScreenIntent && notificationManager.canUseFullScreenIntent() &&
+            context.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true &&
+            context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
+        if (useFullScreenIntent || systemHeadsUp) {
             builder.setFullScreenIntent(fullScreenPendingIntent, true)
         }
 
+        val id = NOTIFICATION_ID_BASE + 1
         try {
-            safeNotify(NOTIFICATION_ID_BASE + 1, builder.build())
+            // Let the coordinator handle a denied post instead of reporting a phantom popup.
+            notificationManager.notify(id, builder.build())
         } catch (e: IllegalArgumentException) {
-            if (useFullScreenIntent || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) throw e
-            // Some platforms require an FGS or FSI for CallStyle. Keep the standalone
-            // heads-up notification actionable without turning a refresh into a launch.
-            builder.setStyle(null)
-                .addAction(R.drawable.ic_line_call_end, context.getString(R.string.action_decline), declinePendingIntent)
-                .addAction(R.drawable.ic_line_call, context.getString(R.string.action_answer), answerPendingIntent)
-            safeNotify(NOTIFICATION_ID_BASE + 1, builder.build())
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) throw e
+            // Some builds reject standalone CallStyle. Keep both actions visible even
+            // in the collapsed template, using the same call-specific broadcast intents.
+            val controls = RemoteViews(context.packageName, R.layout.incoming_notification).apply {
+                setTextViewText(R.id.incoming_name, callerTitle)
+                setTextViewText(R.id.incoming_status, resolveNotificationSubtitle(call, context.getString(R.string.call_state_incoming)))
+                setOnClickPendingIntent(R.id.incoming_decline, declinePendingIntent)
+                setOnClickPendingIntent(R.id.incoming_answer, answerPendingIntent)
+            }
+            if (systemHeadsUp) builder.setFullScreenIntent(null, false)
+            builder.setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(controls)
+                .setCustomBigContentView(controls)
+                .setCustomHeadsUpContentView(controls)
+            notificationManager.notify(id, builder.build())
         }
+        lastIncomingAlertedCallId = call.id
     }
 
     internal fun ongoingNotification(

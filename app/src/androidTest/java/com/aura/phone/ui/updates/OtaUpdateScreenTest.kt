@@ -405,7 +405,25 @@ class OtaUpdateScreenTest {
             manager.onForegroundSafetyChanged(isSafe = true)
             assertTrue(manager.state.value.isPromptVisible)
 
+            // A cold foreground launch within the check interval should recover the
+            // verified metadata, without another request or ignoring Later.
+            fun coldStart() = OtaUpdateManager(
+                context = isolatedCtx,
+                prefs = prefs,
+                clockMillis = { nowMillis },
+                installChannelOverride = InstallChannel.SIDELOAD,
+                openHttpConnection = fakeConnFactory
+            ).apply { onForegroundSafetyChanged(isSafe = true) }
+
+            val restored = coldStart()
+            compose.waitUntil(5000) { restored.state.value.phase is OtaPhase.UpdateAvailable }
+            assertTrue(restored.state.value.isPromptVisible)
+            assertEquals(1, requests.get())
             manager.deferUpdate(rel)
+            val deferred = coldStart()
+            compose.waitUntil(5000) { deferred.state.value.phase is OtaPhase.UpdateAvailable }
+            assertFalse(deferred.state.value.isPromptVisible)
+            assertTrue(deferred.state.value.isPromptDeferred)
             assertFalse(manager.state.value.isPromptVisible)
 
             nowMillis += 2L * 3600_000L

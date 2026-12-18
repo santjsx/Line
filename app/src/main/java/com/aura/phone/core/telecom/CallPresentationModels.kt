@@ -42,6 +42,7 @@ data class CallPresentationState(
     val isDialerInForeground: Boolean = false,
     val isDeviceLocked: Boolean = false,
     val isScreenInteractive: Boolean = true,
+    val lockedRingingCallId: String? = null,
     val presentationDecision: IncomingPresentationDecision? = null,
     val bannerTarget: IncomingBannerTarget = IncomingBannerTarget.NONE,
     val foregroundContext: ForegroundAppContext = ForegroundAppContext.UNKNOWN,

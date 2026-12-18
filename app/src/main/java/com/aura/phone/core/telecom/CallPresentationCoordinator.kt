@@ -120,13 +120,15 @@ class CallPresentationCoordinator(
             if (result == IntentValidationResult.STALE_REJECTED) {
                 return IntentValidationResult.STALE_REJECTED
             }
-            // Activity is launching/creating for a valid call: cancel any pending FSI fallback timer immediately
-            // and clear any incoming popup so notification heads-up never overlaps Activity entrance.
-            cancelAsyncJobsLocked()
+            // Creation can precede a visible window by seconds on a locked device.
+            // Keep the wake-up route until visibility is confirmed, even on a details refresh.
+            val cur = _state.value
+            val waitingForLockedWindow = !cur.isFullScreenVisible &&
+                (cur.isDeviceLocked || !cur.isScreenInteractive) &&
+                session.calls.any { it.id == callId && it.state.isRinging }
+            if (!waitingForLockedWindow) cancelAsyncJobsLocked()
             if (result == IntentValidationResult.VALID_LIVE && callId != null) {
-                val cur = _state.value
-                val liveCall = session.calls.firstOrNull { it.id == callId }
-                if (liveCall != null && (!liveCall.state.isRinging || cur.isPopupAttached)) {
+                if (!waitingForLockedWindow && cur.isPopupAttached) {
                     dismissPopupLocked("activity_created_$callId", null)
                 }
                 setMinimizedLocked(callId, false)
@@ -461,6 +463,16 @@ class CallPresentationCoordinator(
     private fun reconcileLocked(session: CallSessionState, reason: String) {
         val liveCalls = session.calls.filter { !it.state.isTerminated }
         val liveIds = liveCalls.mapTo(HashSet()) { it.id }
+        // Turning the display on may clear the keyguard before the first Compose frame.
+        // Retain the safer gesture only for the ringing call that woke the phone.
+        val current = _state.value
+        val sliderCallId = liveCalls.firstOrNull {
+            it.state.isRinging && (current.isDeviceLocked || !current.isScreenInteractive ||
+                current.lockedRingingCallId == it.id)
+        }?.id
+        if (sliderCallId != current.lockedRingingCallId) {
+            _state.value = current.copy(lockedRingingCallId = sliderCallId)
+        }
         automaticRequests.keys.retainAll(liveIds)
         ringingBannerDismissedIds.retainAll(liveIds)
         keepMinimizedOnAnswerIds.retainAll(liveIds)
@@ -793,7 +805,7 @@ class CallPresentationCoordinator(
         val alreadyHoldingFsiForThisCall = cur.isPopupAttached &&
             cur.attachedPopupCallId == call.id &&
             cur.popupSignature?.contains("|fsi") == true &&
-            allowFsiFallback &&
+            (allowFsiFallback || cur.isDeviceLocked || !cur.isScreenInteractive) &&
             call.state.isRinging &&
             !cur.isFullScreenVisible
         if (alreadyHoldingFsiForThisCall) {
@@ -906,6 +918,7 @@ class CallPresentationCoordinator(
         intentAction: String?,
         returnGen: Boolean
     ): Long {
+        val startedAsleep = !_state.value.isScreenInteractive
         val gen = nextGenerationLocked()
         val ok = surface.launchFullScreenCall(callId, gen, intentAction)
         launchGuardJob?.cancel()
@@ -921,6 +934,18 @@ class CallPresentationCoordinator(
                 synchronized(lock) {
                     val current = _state.value
                     if (current.generation == gen && current.isCallActivityLaunching && !current.isFullScreenVisible) {
+                        // startActivity may return successfully without waking a sleeping device.
+                        // Retry once with the original generation so the notification stays valid.
+                        if (startedAsleep && !current.isScreenInteractive &&
+                            current.ownerCallId == callId && current.attachedPopupCallId == callId &&
+                            current.popupSignature?.contains("|fsi") == true &&
+                            current.minimizedCallId != callId && callId !in current.pendingAnswerCallIds &&
+                            callRegistry.sessionState.value.calls.any { it.id == callId && it.state.isRinging } &&
+                            surface.canUseFullScreenIntent()
+                        ) {
+                            diagnostics?.record("PRES_WAKE_RETRY", callId, "gen=$gen")
+                            surface.launchFullScreenCall(callId, gen, intentAction)
+                        }
                         diagnostics?.record("PRES_LAUNCH_TIMEOUT", callId, "Clearing stuck launching flag gen=$gen")
                         _state.value = current.copy(
                             isCallActivityLaunching = false,
@@ -949,6 +974,8 @@ class CallPresentationCoordinator(
                 val session = callRegistry.sessionState.value
                 val liveCall = session.calls.firstOrNull { it.id == callId }
                 if (cur.generation == expectedGen &&
+                    cur.minimizedCallId != callId &&
+                    surface.canUseFullScreenIntent() &&
                     cur.ownerCallId == callId &&
                     !cur.isFullScreenVisible &&
                     liveCall != null &&

@@ -9,7 +9,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.ContactsContract
+import android.view.Gravity
 import android.view.WindowManager
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -32,10 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.view.WindowCompat
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aura.phone.AuraApplication
+import com.aura.phone.R
 import com.aura.phone.core.contacts.ContactResolutionState
 import com.aura.phone.core.designsystem.components.SimSelectionDialog
 import com.aura.phone.core.designsystem.components.prewarmPosterImage
@@ -53,6 +57,7 @@ import kotlinx.coroutines.delay
 class CallActivity : ComponentActivity() {
 
     companion object {
+        private var callUiLoaded = false
         const val EXTRA_CALL_ID = "extra_call_id"
         const val EXTRA_OUTGOING_NUMBER = "extra_outgoing_number"
         const val EXTRA_GENERATION = "extra_presentation_generation"
@@ -61,9 +66,11 @@ class CallActivity : ComponentActivity() {
     private val app: AuraApplication
         get() = application as AuraApplication
 
-    private val callViewModel: CallViewModel by viewModels {
+    private val callViewModelDelegate = viewModels<CallViewModel> {
         CallViewModel.Factory(app)
     }
+
+    private val callViewModel by callViewModelDelegate
 
     private var pendingAnswerCallId by mutableStateOf<String?>(null)
     private var lockRefreshTrigger by mutableIntStateOf(0)
@@ -82,6 +89,39 @@ class CallActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         applyCallWindowFlags(keepScreenOn = true)
 
+        // The first composition can be expensive in a cold dialer process. Draw
+        // the live caller in this same window before loading the call UI graph.
+        val ringing = app.callRegistry.sessionState.value.foregroundCall
+        if (!callUiLoaded && savedInstanceState == null && ringing != null &&
+            ringing.state.isRinging && ringing.id == intent.getStringExtra(EXTRA_CALL_ID) &&
+            app.callPresentationCoordinator.state.value.lockedRingingCallId == ringing.id
+        ) {
+            val caller = ringing.displayName.ifBlank { ringing.number }
+            val header = TextView(this).apply {
+                setBackgroundResource(R.color.aura_midnight)
+                setTextColor(getColor(R.color.aura_cloud))
+                gravity = Gravity.CENTER
+                textSize = 26f
+                maxLines = 3
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                val inset = (24 * resources.displayMetrics.density).toInt()
+                setPadding(inset, inset, inset, inset)
+                text = listOf(getString(R.string.call_state_incoming), caller)
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            }
+            setContentView(header)
+            header.doOnPreDraw {
+                header.post {
+                    if (!isFinishing && !isDestroyed) showCallContent()
+                }
+            }
+        } else {
+            showCallContent()
+        }
+    }
+
+    private fun showCallContent() {
+        callUiLoaded = true
         setContent {
             val uiState by callViewModel.uiState.collectAsState()
             val presentationState by app.callPresentationCoordinator.state.collectAsState()
@@ -276,7 +316,7 @@ class CallActivity : ComponentActivity() {
                                 reducedMotion = appSettings.reducedMotion,
                                 hapticEnabled = appSettings.hapticFeedback,
                                 startIncomingRevealed = appSettings.simpleMode,
-                                isLocked = isLocked,
+                                isLocked = isLocked || presentationState.lockedRingingCallId == activeCall.id,
                                 spamNotice = uiState.spamNotice,
                                 onAnswer = { callViewModel.onIntent(CallUiIntent.Answer(activeCall.id)) },
                                 onDecline = { callViewModel.onIntent(CallUiIntent.Decline(activeCall.id)) },
@@ -482,7 +522,8 @@ class CallActivity : ComponentActivity() {
             return true
         }
 
-        if (!id.isNullOrBlank()) {
+        if (!id.isNullOrBlank() && (callUiLoaded || !finishIfStale ||
+                validation != IntentValidationResult.VALID_LIVE)) {
             callViewModel.prepareForNewIncomingCallIntent(id)
         }
         lockRefreshTrigger++
@@ -507,7 +548,7 @@ class CallActivity : ComponentActivity() {
     }
 
     private fun currentVisibleCallId(): String? =
-        callViewModel.uiState.value.activeCall?.id
+        (if (callViewModelDelegate.isInitialized()) callViewModel.uiState.value.activeCall?.id else null)
             ?: app.callRegistry.sessionState.value.foregroundCall?.id
             ?: intent?.getStringExtra(EXTRA_CALL_ID)
 
@@ -532,7 +573,7 @@ class CallActivity : ComponentActivity() {
 
     private fun finishIfEndedWhileMinimized(): Boolean {
         if (suppressVisibilityOnStaleResume) return true
-        if (callViewModel.uiState.value.hasAttachedCall &&
+        if (callViewModelDelegate.isInitialized() && callViewModel.uiState.value.hasAttachedCall &&
             app.callRegistry.sessionState.value.calls.none { !it.state.isTerminated } &&
             app.callPresentationCoordinator.state.value.mode != CallPresentationMode.POST_CALL &&
             shownPostCallId == null

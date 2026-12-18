@@ -1,6 +1,7 @@
 package com.aura.phone.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -13,7 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -26,7 +27,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -254,6 +254,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        (application as AuraApplication).warmDialerCaches()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (savedInstanceState == null) {
             handleIntent(intent)
@@ -300,22 +301,38 @@ class MainActivity : ComponentActivity() {
                 val otaState by otaUpdateManager.state.collectAsState()
                 val keyguardManager = remember { getSystemService(android.app.KeyguardManager::class.java) }
                 var isKeyguardLocked by remember { mutableStateOf(keyguardManager?.isKeyguardLocked == true) }
+                var updateHostResumed by remember { mutableStateOf(false) }
                 var foregroundResumeNonce by remember { mutableIntStateOf(0) }
                 val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner, keyguardManager) {
                     val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                        if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) updateHostResumed = false
                         if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME ||
                             event == androidx.lifecycle.Lifecycle.Event.ON_START
                         ) {
                             isKeyguardLocked = keyguardManager?.isKeyguardLocked == true
                             otaUpdateManager.refreshPermissionState()
                             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                updateHostResumed = true
                                 foregroundResumeNonce++
                             }
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                    // Keyguard can finish unlocking after ON_RESUME without another lifecycle event.
+                    val unlockReceiver = object : android.content.BroadcastReceiver() {
+                        override fun onReceive(context: Context, intent: Intent) {
+                            isKeyguardLocked = keyguardManager?.isKeyguardLocked == true
+                        }
+                    }
+                    ContextCompat.registerReceiver(
+                        this@MainActivity, unlockReceiver, android.content.IntentFilter(Intent.ACTION_USER_PRESENT),
+                        ContextCompat.RECEIVER_NOT_EXPORTED
+                    )
+                    onDispose {
+                        unregisterReceiver(unlockReceiver)
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                    }
                 }
                 val availableSims = remember(isDefaultDialer, providerPermissions) {
                     telecomController.getAvailablePhoneAccounts()
@@ -740,16 +757,9 @@ class MainActivity : ComponentActivity() {
                             }
 
                             Box(modifier = Modifier.weight(1f)) {
-                                AnimatedContent(
+                                Crossfade(
                                     targetState = currentDestination,
-                                    transitionSpec = {
-                                        if (appSettings.reducedMotion) {
-                                            fadeIn(tween(1)) togetherWith fadeOut(tween(1))
-                                        } else {
-                                            fadeIn(tween(110, easing = FastOutSlowInEasing)) togetherWith
-                                                fadeOut(tween(75))
-                                        }
-                                    },
+                                    animationSpec = tween(if (appSettings.reducedMotion) 0 else 220),
                                     label = "MainDestinationCrossfade"
                                 ) { destination ->
                                     when (destination) {
@@ -1271,7 +1281,7 @@ class MainActivity : ComponentActivity() {
 
                         // Native In-App Update Prompt (strictly suppressed during calls, lock screen, and editors)
                         val hasActiveOrIncomingCall = sessionState.calls.any { !it.state.isTerminated }
-                        val hasBlockingSurfaceForUpdate = hasActiveOrIncomingCall ||
+                        val hasBlockingSurfaceForUpdate = !updateHostResumed || hasActiveOrIncomingCall ||
                             presentationState.isFullScreenVisible ||
                             isKeyguardLocked ||
                             showDialpad ||

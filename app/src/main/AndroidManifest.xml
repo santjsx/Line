@@ -99,6 +99,16 @@
             android:turnScreenOn="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 
+        <!-- Load the in-memory call registry before the first post-boot ring. -->
+        <receiver
+            android:name=".core.telecom.CallBootReceiver"
+            android:directBootAware="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Authoritative InCallService: Bound by TelecomManager when AURA is default dialer -->
         <service
             android:name=".core.telecom.AuraInCallService"

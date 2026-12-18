@@ -721,6 +721,16 @@ fun PosterStudioScreen(
                         .background(ViceColors.DeepAubergine)
                         .navigationBarsPadding()
                 ) {
+                    val isContact = !contactLookupKey.isNullOrBlank() || contactId != null || !contactLookupUri.isNullOrBlank()
+                    if (isContact && studioMode == StudioMode.POSTER && tool == null) {
+                        TextButton(
+                            onClick = { reset = true },
+                            enabled = !state.busy,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        ) {
+                            Text("Remove poster and use default", color = studioAccent)
+                        }
+                    }
                     AnimatedVisibility(
                         visible = state.error != null,
                         enter = fadeIn() + expandVertically(),
