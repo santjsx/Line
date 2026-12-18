@@ -4,11 +4,13 @@ import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aura.phone.core.poster.ContactPosterQuery
 import com.aura.phone.core.poster.PosterPhotoImportResult
 import com.aura.phone.core.poster.PosterRepository
 import com.aura.phone.core.poster.PosterSaveResult
 import com.aura.phone.core.poster.model.ContactPoster
 import com.aura.phone.core.poster.model.PosterBackground
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +27,7 @@ internal data class StudioState(
     val canRedo: Boolean = false,
     val busy: Boolean = false,
     val error: String? = null,
+    val usingDefault: Boolean = false,
     val finished: Boolean = false
 )
 
@@ -66,8 +69,20 @@ internal class PosterStudioViewModel(private val saved: SavedStateHandle) : View
         if (restoredDraft == null) saved["imports"] = arrayListOf<String>()
         saved["session"] = session
         job = viewModelScope.launch {
-            val loaded = restoredDraft ?: initial ?: repo.resolvePoster(contactKey).first()
-            val id = if (contactKey == loaded.contactLookupKey) loaded.id else UUID.randomUUID().toString()
+            val loaded = restoredDraft ?: initial ?: if (contactId != null || !contactLookupUri.isNullOrBlank()) {
+                // Match the same contact associations used when removing a poster.
+                repo.observeCallPoster(ContactPosterQuery(
+                    lookupKey = contactKey, lookupUri = contactLookupUri, contactId = contactId, isSavedContact = true
+                )).first() ?: repo.resolvePoster(null).first()
+            } else {
+                repo.resolvePoster(contactKey).first()
+            }
+            val inherited = restoredDraft?.let { saved.get<Boolean>("usingDefault") }
+                ?: ((contactKey != null || contactId != null || !contactLookupUri.isNullOrBlank()) &&
+                    loaded.contactLookupKey.isNullOrBlank() && loaded.contactId == null && loaded.contactLookupUri.isNullOrBlank())
+            saved["usingDefault"] = inherited
+            mutable.value = mutable.value.copy(usingDefault = inherited)
+            val id = if (inherited && restoredDraft == null) UUID.randomUUID().toString() else loaded.id
             val normalizedDraft = loaded.copy(
                 id = id,
                 contactLookupKey = contactKey,
@@ -176,23 +191,62 @@ internal class PosterStudioViewModel(private val saved: SavedStateHandle) : View
         }
     }
 
-    fun close(save: Boolean, inheritDefault: Boolean = false) {
+    fun restoreDefault() {
+        if (mutable.value.busy || mutable.value.finished || mutable.value.draft == null) return
+        if (contactKey == null && contactId == null && contactLookupUri.isNullOrBlank()) return
+        finishGesture()
+        mutable.value = mutable.value.copy(busy = true, error = null)
+        job = viewModelScope.launch {
+            // Load before deleting so a read failure leaves the old poster editable.
+            val inherited = try {
+                val global = repository.resolvePoster(null).first()
+                check(repository.deletePosterByAssociation(contactKey, contactId, contactLookupUri))
+                global.copy(
+                    id = UUID.randomUUID().toString(),
+                    contactLookupKey = contactKey,
+                    contactId = contactId,
+                    contactLookupUri = contactLookupUri,
+                    associatedNumbers = associatedNumbers
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutable.value = mutable.value.copy(busy = false, error = "Couldn't restore the default poster. Try again.")
+                return@launch
+            }
+            undo.clear()
+            redo.clear()
+            saved["baseline"] = inherited
+            saved["usingDefault"] = true
+            publish(inherited, baselineOverride = inherited)
+            discardImports()
+            mutable.value = mutable.value.copy(busy = false, usingDefault = true)
+        }
+    }
+
+    private suspend fun discardImports() {
+        for (path in saved.get<ArrayList<String>>("imports").orEmpty()) {
+            try {
+                repository.discardImport(path)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Cleanup must not strand the editor after a completed save or reset.
+                android.util.Log.w("PosterStudio", "Could not discard an unused import")
+            }
+        }
+        saved.remove<ArrayList<String>>("imports")
+    }
+
+    fun close(save: Boolean) {
         if (mutable.value.busy || mutable.value.finished) return
         finishGesture()
         val poster = mutable.value.draft
         mutable.value = mutable.value.copy(busy = true, error = null)
         job = viewModelScope.launch {
             val key = contactKey
-            if (inheritDefault && (!key.isNullOrBlank() || contactId != null || !contactLookupUri.isNullOrBlank())) {
-                val deleted = repository.deletePosterByAssociation(key, contactId, contactLookupUri)
-                if (!deleted) {
-                    mutable.value = mutable.value.copy(
-                        busy = false,
-                        error = "Couldn't remove the poster. Your previous poster is still saved."
-                    )
-                    return@launch
-                }
-            } else if (save && poster != null) {
+            // Saving an untouched inherited poster must not create a contact override.
+            if (save && poster != null && (!mutable.value.usingDefault || mutable.value.hasUnsavedChanges)) {
                 val enriched = poster.copy(
                     contactLookupKey = key,
                     contactId = contactId ?: poster.contactId,
@@ -208,13 +262,14 @@ internal class PosterStudioViewModel(private val saved: SavedStateHandle) : View
                     is PosterSaveResult.Success -> {
                         // Persist verified revision in state prior to cleanup
                         saved["baseline"] = saveResult.poster
+                        mutable.value = mutable.value.copy(baseline = saveResult.poster)
                     }
                 }
             }
-            saved.get<ArrayList<String>>("imports").orEmpty().forEach { repository.discardImport(it) }
+            discardImports()
             saved.remove<ContactPoster>("draft")
             saved.remove<ContactPoster>("baseline")
-            saved.remove<ArrayList<String>>("imports")
+            saved.remove<Boolean>("usingDefault")
             mutable.value = mutable.value.copy(finished = true, busy = false, hasUnsavedChanges = false)
         }
     }

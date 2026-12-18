@@ -20,6 +20,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aura.phone.core.poster.LocalPosterRepository
 import com.aura.phone.core.poster.PosterSaveResult
@@ -68,11 +73,61 @@ class PosterStudioRegressionTest {
         runBlocking { assertEquals("custom", repo.resolvePoster("contact-A").first().presetId) }
         compose.onNodeWithText(action).performClick()
         compose.onNodeWithText("Use default").performClick()
+        compose.waitUntil(10000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasText(action)).fetchSemanticsNodes().isEmpty()
+        }
+        assertTrue(!saved)
+        compose.onNodeWithText("Background").performClick()
+        compose.onNodeWithText("Gradient").assertIsSelected()
+        compose.onNodeWithText("Save").performClick()
         compose.waitUntil(5000) { saved }
         runBlocking {
             val reopened = LocalPosterRepository(isolated)
             assertEquals(null, reopened.getPosterForContact("contact-A").first())
             assertEquals("vice_city", reopened.resolvePoster("contact-A").first().presetId)
+        }
+    }
+
+    @Test fun avatarColorsSurviveTabSwitchWithoutChangingPoster() {
+        compose.setContent {
+            PosterStudioScreen(repo, contactLookupKey = "contact-A", contactName = "Ada",
+                contactId = 42L, onDismiss = {}, onSaved = {})
+        }
+        compose.waitUntil(10000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Avatar")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Avatar").performClick()
+        compose.onNodeWithContentDescription("Background hex").performTextReplacement("#ffaa22")
+        compose.onNodeWithContentDescription("Pick color for Background").performClick()
+        compose.onNodeWithContentDescription("Red").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithContentDescription("Background hex").assertTextEquals("FFAA22")
+        compose.onNodeWithContentDescription("Pick color for Background").performClick()
+        compose.onNodeWithContentDescription("Green").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        compose.onNodeWithText("Use color").performClick()
+        compose.onNodeWithContentDescription("Initials color hex").performTextReplacement("152433")
+        compose.onNodeWithText("Poster").performClick()
+        compose.onNodeWithText("Avatar").performClick()
+        compose.onNodeWithContentDescription("Background hex").assertTextEquals("FF0022")
+        compose.onNodeWithContentDescription("Initials color hex").assertTextEquals("152433")
+        compose.onNodeWithContentDescription("Avatar preview").assertIsDisplayed()
+        assertEquals(null, runBlocking { repo.getPosterForContact("contact-A").first() })
+    }
+
+    @Test fun galleryAvatarCropsToSquareAndCanOverlayInitials() {
+        val image = Bitmap.createBitmap(1600, 800, Bitmap.Config.ARGB_8888)
+        image.eraseColor(android.graphics.Color.BLUE)
+        val file = File(app.cacheDir, "avatar-${UUID.randomUUID()}.png")
+        try {
+            file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val photo = readAvatarPhoto(app, Uri.fromFile(file))
+            assertEquals(512, photo.width)
+            assertEquals(512, photo.height)
+            val plain = renderStudioAvatar(photo, "", 0, -1)
+            assertEquals(android.graphics.Color.BLUE, plain.getPixel(256, 256))
+            val badge = renderStudioAvatar(photo, "WWW", 0, -1)
+            assertTrue(!badge.sameAs(plain))
+            assertEquals(plain.getPixel(0, 256), badge.getPixel(0, 256))
+        } finally {
+            file.delete()
         }
     }
 

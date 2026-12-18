@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,13 +33,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -180,6 +184,9 @@ private fun Adjustment(
     finish: () -> Unit,
     change: (Float) -> Unit
 ) {
+    // A drag detector survives recomposition. Use the latest draft, including
+    // color changes made since this panel opened.
+    val update by rememberUpdatedState(change)
     val clamped = value.coerceIn(range)
     val span = (range.endInclusive - range.start).coerceAtLeast(1e-5f)
     val fraction = ((clamped - range.start) / span).coerceIn(0f, 1f)
@@ -234,7 +241,7 @@ private fun Adjustment(
                 }
                 .pointerInput(range) {
                     detectTapGestures { offset ->
-                        change(valueForX(offset.x))
+                        update(valueForX(offset.x))
                         finish()
                     }
                 }
@@ -242,7 +249,7 @@ private fun Adjustment(
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             isDragging = true
-                            change(valueForX(offset.x))
+                            update(valueForX(offset.x))
                         },
                         onDragEnd = {
                             isDragging = false
@@ -254,7 +261,7 @@ private fun Adjustment(
                         }
                     ) { changeEvent, _ ->
                         changeEvent.consume()
-                        change(valueForX(changeEvent.position.x))
+                        update(valueForX(changeEvent.position.x))
                     }
                 },
             contentAlignment = Alignment.CenterStart
@@ -292,13 +299,48 @@ private fun Adjustment(
 }
 
 @Composable
-private fun CuratedColorEditor(
+internal fun CuratedColorEditor(
     label: String,
     swatches: List<PosterColorSwatch>,
     currentHex: String,
     change: (String) -> Unit
 ) {
     var entry by remember(currentHex) { mutableStateOf(currentHex.removePrefix("#")) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    if (picking) {
+        var rgb by rememberSaveable { mutableIntStateOf(currentHex.takeLast(6).toIntOrNull(16) ?: 0) }
+        val hex = "#" + rgb.toString(16).padStart(6, '0').uppercase()
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            containerColor = ViceColors.DeepAubergine,
+            title = { Text("Custom color", color = studioInk) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(Color(rgb or 0xff000000.toInt())))
+                        Text(hex, color = studioInk)
+                    }
+                    listOf("Red", "Green", "Blue").forEachIndexed { index, channel ->
+                        val shift = 16 - index * 8
+                        val level = (rgb shr shift) and 255
+                        Adjustment(channel, level.toFloat(), 0f..255f, level.toString(), {}) {
+                            rgb = (rgb and (255 shl shift).inv()) or (it.roundToInt() shl shift)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    picking = false
+                    entry = hex.drop(1)
+                    change(hex)
+                }) { Text("Use color", color = studioAccent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { picking = false }) { Text("Cancel", color = studioInk) }
+            }
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -322,7 +364,7 @@ private fun CuratedColorEditor(
                 BasicTextField(
                     value = entry,
                     onValueChange = { value ->
-                        val digits = value.removePrefix("#").uppercase()
+                        val digits = value.trim().removePrefix("#").uppercase()
                         if (digits.length <= 6 && digits.all { it in "0123456789ABCDEF" }) {
                             entry = digits
                             if (digits.length == 6) change("#$digits")
@@ -343,13 +385,32 @@ private fun CuratedColorEditor(
             }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            item {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .clickable(role = Role.Button) { picking = true }
+                        .semantics { contentDescription = "Pick color for $label" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    val spectrum = remember {
+                        Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green,
+                            Color.Cyan, Color.Blue, Color.Magenta, Color.Red))
+                    }
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(spectrum))
+                    Box(Modifier.size(22.dp).clip(CircleShape)
+                        .background(safeParseHexColor(currentHex, studioInk)))
+                }
+            }
             items(swatches, key = { it.hex }) { swatch ->
                 val selected = swatch.hex.equals(currentHex, ignoreCase = true)
                 Box(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .clickable(onClickLabel = "Use ${swatch.label}") { change(swatch.hex) }
+                        .clickable(onClickLabel = "Use ${swatch.label}") {
+                            entry = swatch.hex.removePrefix("#")
+                            change(swatch.hex)
+                        }
                         .semantics {
                             contentDescription = "${swatch.label} ${swatch.hex}"
                         },

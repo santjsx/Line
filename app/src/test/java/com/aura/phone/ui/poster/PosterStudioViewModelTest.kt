@@ -9,6 +9,8 @@ import com.aura.phone.core.poster.model.PosterPresets
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import io.mockk.every
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -30,19 +32,36 @@ class PosterStudioViewModelTest {
         try {
             val repo = mockk<PosterRepository>()
             coEvery { repo.deletePosterByAssociation("Ada", 42L, "lookup/42") } returnsMany listOf(false, true)
-            val studio = PosterStudioViewModel(SavedStateHandle())
+            every { repo.resolvePoster(null) } returns flowOf(PosterPresets.VICE_CITY.poster)
+            val handle = SavedStateHandle()
+            val studio = PosterStudioViewModel(handle)
             studio.open("session", repo, "Ada", PosterPresets.VICE_CITY.poster, 42L, "lookup/42")
             runCurrent()
 
-            studio.close(save = true, inheritDefault = true)
+            val custom = studio.state.value.draft!!.copy(nameY = 0.82f, presetId = "custom")
+            studio.edit(custom)
+            studio.restoreDefault()
             runCurrent()
             assertFalse(studio.state.value.finished)
             assertNotNull(studio.state.value.error)
             assertFalse(studio.state.value.busy)
 
-            studio.close(save = true, inheritDefault = true)
+            assertEquals(custom, studio.state.value.draft)
+            studio.restoreDefault()
             runCurrent()
-            assertTrue(studio.state.value.finished)
+            assertFalse(studio.state.value.finished)
+            assertTrue(studio.state.value.usingDefault)
+            assertFalse(studio.state.value.canUndo)
+            assertFalse(studio.state.value.hasUnsavedChanges)
+            assertEquals("vice_city", studio.state.value.draft?.presetId)
+            assertEquals("Ada", studio.state.value.draft?.contactLookupKey)
+            assertEquals(42L, studio.state.value.draft?.contactId)
+            val reopened = PosterStudioViewModel(handle)
+            reopened.open("session", repo, "Ada", null, 42L, "lookup/42")
+            runCurrent()
+            reopened.close(save = true)
+            runCurrent()
+            assertTrue(reopened.state.value.finished)
             coVerify(exactly = 2) { repo.deletePosterByAssociation("Ada", 42L, "lookup/42") }
             coVerify(exactly = 0) { repo.savePosterDetailed(any()) }
         } finally {
