@@ -697,7 +697,8 @@ fun RecentsScreen(
                                     onSelect = { idx ->
                                         selectedFilter = if (idx == 1) CallLogFilter.MISSED else CallLogFilter.ALL
                                     },
-                                    modifier = Modifier.testTag("recents_all_missed_pill")
+                                    modifier = Modifier.testTag("recents_all_missed_pill"),
+                                    insetIndicator = true
                                 )
                             }
                         }

@@ -1043,19 +1043,21 @@ fun ViceTopSegmentedPill(
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    insetIndicator: Boolean = false
 ) {
     val palette = LocalAuraPalette.current
     val reducedMotion = LocalReducedMotion.current
     val capsule = remember(options.size) { SlidingCapsule() }
+    val indicator = capsule.indicator(selectedIndex, palette.interactiveSurface)
+    val inset = Modifier.padding(3.dp)
     Row(
         modifier = modifier
             .heightIn(min = 38.dp)
             .clip(CircleShape)
             .background(palette.primarySurface)
             .border(0.5.dp, palette.subtleOutline, CircleShape)
-            .then(capsule.indicator(selectedIndex, palette.interactiveSurface))
-            .padding(3.dp),
+            .then(if (insetIndicator) inset.then(indicator) else indicator.then(inset)),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
