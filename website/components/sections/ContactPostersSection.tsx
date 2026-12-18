@@ -102,7 +102,7 @@ export function ContactPostersSection() {
             Every caller arrives with character.
           </h2>
           <p className="mt-4 max-w-[46ch] text-pretty text-base text-[#BDAABD]">
-            Customize fullscreen Contact Posters right inside Line using photos, position presets, and contrast-checked gradients.
+            Create a full-screen poster with a photo or gradient. Give the contact a separate avatar with custom colors, a gallery photo, or initials over a photo.
           </p>
 
           <div
