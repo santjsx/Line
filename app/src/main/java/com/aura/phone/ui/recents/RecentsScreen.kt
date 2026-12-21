@@ -419,6 +419,7 @@ fun RecentsScreen(
     onOpenHelpFeedback: () -> Unit = {},
     onEditBeforeCall: (String) -> Unit = {},
     onOpenContactByNumber: (String) -> Unit = {},
+    onSaveUnsavedNumber: ((String) -> Unit)? = null,
     preloadedContactIndex: Map<String, ContactItem>? = null,
     preparedData: RecentTabData? = null,
     layoutMode: RecentsLayoutMode = RecentsLayoutMode.CLASSIC,
@@ -1155,6 +1156,8 @@ fun RecentsScreen(
                         selectedGroupForDetail = null
                         if (matchedContact != null) {
                             onOpenContactByNumber(group.number)
+                        } else if (onSaveUnsavedNumber != null) {
+                            onSaveUnsavedNumber(group.number)
                         } else {
                             val intent = Intent(Intent.ACTION_INSERT).apply {
                                 type = ContactsContract.Contacts.CONTENT_TYPE
@@ -1217,6 +1220,9 @@ fun RecentsScreen(
             title = resolvedName,
             number = group.number,
             onDismiss = { longPressGroupTarget = null },
+            onAddToContact = if (matchedContact == null && group.number.isNotBlank() && onSaveUnsavedNumber != null) {
+                { onSaveUnsavedNumber(group.number) }
+            } else null,
             onEditBeforeCall = if (group.number.isNotBlank()) {
                 { onEditBeforeCall(group.number) }
             } else null,

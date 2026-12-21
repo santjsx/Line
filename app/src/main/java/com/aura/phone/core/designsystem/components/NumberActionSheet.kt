@@ -97,6 +97,7 @@ fun NumberActionSheet(
     title: String,
     number: String,
     onDismiss: () -> Unit,
+    onAddToContact: (() -> Unit)? = null,
     onEditBeforeCall: (() -> Unit)? = null,
     onBlockOrReport: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null
@@ -108,6 +109,19 @@ fun NumberActionSheet(
 
     val actions = buildList {
         if (hasNumber) {
+            if (onAddToContact != null) {
+                add(
+                    NumberActionItem(
+                        label = "Save number",
+                        iconRes = R.drawable.ic_line_person_add,
+                        tint = palette.primaryText,
+                        onClick = {
+                            onDismiss()
+                            onAddToContact()
+                        }
+                    )
+                )
+            }
             add(
                 NumberActionItem(
                     label = "Copy number",

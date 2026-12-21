@@ -865,7 +865,8 @@ fun ContactsScreen(
     }
 
     // R14 Contact Detail Card Overlay (leaves floating bottom bar visible like R14, Back via < or BackHandler)
-    selectedContactForDetail?.let { contact ->
+    selectedContactForDetail?.let { staleContact ->
+        val contact = effectiveSortedContacts.firstOrNull { it.id == staleContact.id } ?: staleContact
         val primaryNumber = contact.primaryPhone?.number.orEmpty()
         val existingNote = primaryNumber.takeIf { it.isNotBlank() }?.let {
             callExtrasRepository?.getNoteForNumber(it)?.text ?: notesMap[callExtrasRepository?.normalizeKey(it)]?.text

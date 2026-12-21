@@ -42,6 +42,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,12 +66,15 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.aura.phone.R
+import com.aura.phone.core.contacts.AddPhoneResult
 import com.aura.phone.core.contacts.ContactAccountManager
 import com.aura.phone.core.contacts.ContactAccountOption
+import com.aura.phone.core.contacts.ContactWriteOperations
 import com.aura.phone.core.contacts.ContactsRepository
 import com.aura.phone.core.contacts.EditableContactDraft
 import com.aura.phone.core.contacts.EditableContactEmail
 import com.aura.phone.core.contacts.EditableContactPhone
+import com.aura.phone.core.model.ContactItem
 import com.aura.phone.core.designsystem.components.ContactAvatar
 import com.aura.phone.core.designsystem.components.LineIcon
 import com.aura.phone.core.designsystem.components.SegmentedListItem
@@ -92,6 +98,159 @@ private val EDITOR_EMOJI_AVATARS = listOf(
     "🌴", "🕶️", "⚡", "🔥", "🎧", "🚗", "💎", "🌊", "💜", "👑", "🚀", "🎸"
 )
 
+internal val NullableEditableContactDraftSaver: Saver<EditableContactDraft?, android.os.Bundle> = Saver(
+    save = { draft ->
+        android.os.Bundle().apply {
+            if (draft != null) {
+                putBoolean("has", true)
+                draft.contactId?.let { putLong("contactId", it) }
+                draft.rawContactId?.let { putLong("rawContactId", it) }
+                putString("lookupKey", draft.lookupKey)
+                putString("accountName", draft.accountName)
+                putString("accountType", draft.accountType)
+                putString("prefix", draft.prefix)
+                putString("firstName", draft.firstName)
+                putString("middleName", draft.middleName)
+                putString("surname", draft.surname)
+                putString("suffix", draft.suffix)
+                putString("nickname", draft.nickname)
+                putString("company", draft.company)
+                putString("jobTitle", draft.jobTitle)
+                putString("address", draft.address)
+                putString("notes", draft.notes)
+                putString("pronouns", draft.pronouns)
+                putString("birthday", draft.birthday)
+                putString("customDate", draft.customDate)
+                putString("relatedName", draft.relatedName)
+                putString("socialProfile", draft.socialProfile)
+                putString("instantMessage", draft.instantMessage)
+                putString("photoUri", draft.photoUri)
+                putBoolean("removePhoto", draft.removePhoto)
+                putString("customRingtoneUri", draft.customRingtoneUri)
+                putBoolean("starred", draft.starred)
+                putStringArrayList(
+                    "phones",
+                    ArrayList(
+                        draft.phones.flatMap {
+                            listOf(
+                                it.number,
+                                it.type.toString(),
+                                it.label,
+                                if (it.isPrimary) "1" else "0",
+                                if (it.isSuperPrimary) "1" else "0"
+                            )
+                        }
+                    )
+                )
+                putStringArrayList(
+                    "emails",
+                    ArrayList(
+                        draft.emails.flatMap { listOf(it.address, it.type.toString(), it.label) }
+                    )
+                )
+            }
+        }
+    },
+    restore = { b ->
+        if (!b.getBoolean("has", false)) {
+            null
+        } else {
+            val phones = b.getStringArrayList("phones").orEmpty().chunked(5).mapNotNull { c ->
+                if (c.size < 5) null else EditableContactPhone(
+                    number = c[0],
+                    type = c[1].toIntOrNull() ?: ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE,
+                    label = c[2],
+                    isPrimary = c[3] == "1",
+                    isSuperPrimary = c[4] == "1"
+                )
+            }.ifEmpty { listOf(EditableContactPhone("")) }
+            val emails = b.getStringArrayList("emails").orEmpty().chunked(3).mapNotNull { c ->
+                if (c.size < 3) null else EditableContactEmail(
+                    address = c[0],
+                    type = c[1].toIntOrNull() ?: ContactsContract.CommonDataKinds.Email.TYPE_HOME,
+                    label = c[2]
+                )
+            }
+            EditableContactDraft(
+                contactId = if (b.containsKey("contactId")) b.getLong("contactId") else null,
+                rawContactId = if (b.containsKey("rawContactId")) b.getLong("rawContactId") else null,
+                lookupKey = b.getString("lookupKey"),
+                accountName = b.getString("accountName").orEmpty(),
+                accountType = b.getString("accountType").orEmpty(),
+                prefix = b.getString("prefix").orEmpty(),
+                firstName = b.getString("firstName").orEmpty(),
+                middleName = b.getString("middleName").orEmpty(),
+                surname = b.getString("surname").orEmpty(),
+                suffix = b.getString("suffix").orEmpty(),
+                nickname = b.getString("nickname").orEmpty(),
+                phones = phones,
+                emails = emails,
+                company = b.getString("company").orEmpty(),
+                jobTitle = b.getString("jobTitle").orEmpty(),
+                address = b.getString("address").orEmpty(),
+                notes = b.getString("notes").orEmpty(),
+                pronouns = b.getString("pronouns").orEmpty(),
+                birthday = b.getString("birthday").orEmpty(),
+                customDate = b.getString("customDate").orEmpty(),
+                relatedName = b.getString("relatedName").orEmpty(),
+                socialProfile = b.getString("socialProfile").orEmpty(),
+                instantMessage = b.getString("instantMessage").orEmpty(),
+                photoUri = b.getString("photoUri"),
+                removePhoto = b.getBoolean("removePhoto", false),
+                customRingtoneUri = b.getString("customRingtoneUri"),
+                starred = b.getBoolean("starred", false)
+            )
+        }
+    }
+)
+
+private val EditablePhoneListSaver = listSaver<List<EditableContactPhone>, String>(
+    save = { list ->
+        list.flatMap {
+            listOf(
+                it.number,
+                it.type.toString(),
+                it.label,
+                if (it.isPrimary) "1" else "0",
+                if (it.isSuperPrimary) "1" else "0"
+            )
+        }
+    },
+    restore = { flat ->
+        flat.chunked(5).mapNotNull { chunk ->
+            if (chunk.size < 5) null else EditableContactPhone(
+                number = chunk[0],
+                type = chunk[1].toIntOrNull() ?: ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE,
+                label = chunk[2],
+                isPrimary = chunk[3] == "1",
+                isSuperPrimary = chunk[4] == "1"
+            )
+        }
+    }
+)
+
+private val EditableEmailListSaver = listSaver<List<EditableContactEmail>, String>(
+    save = { list -> list.flatMap { listOf(it.address, it.type.toString(), it.label) } },
+    restore = { flat ->
+        flat.chunked(3).mapNotNull { chunk ->
+            if (chunk.size < 3) null else EditableContactEmail(
+                address = chunk[0],
+                type = chunk[1].toIntOrNull() ?: ContactsContract.CommonDataKinds.Email.TYPE_HOME,
+                label = chunk[2]
+            )
+        }
+    }
+)
+
+private val PHONE_TYPE_OPTIONS = listOf(
+    ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE to "Mobile",
+    ContactsContract.CommonDataKinds.Phone.TYPE_HOME to "Home",
+    ContactsContract.CommonDataKinds.Phone.TYPE_WORK to "Work",
+    ContactsContract.CommonDataKinds.Phone.TYPE_MAIN to "Main",
+    ContactsContract.CommonDataKinds.Phone.TYPE_OTHER to "Other",
+    ContactsContract.CommonDataKinds.Phone.TYPE_CUSTOM to "Custom"
+)
+
 /**
  * Full-screen contact editor overlay (R13, R16, R17) with R11 photo crop & filter suggestions,
  * grouped dark-glass field cards, red/green inline add/remove pills, ringtone picker, and
@@ -104,6 +263,10 @@ fun ContactEditorOverlay(
     defaultAccountName: String = "",
     defaultAccountType: String = "",
     hasDefaultAccountChoice: Boolean = false,
+    appendedPhoneIndex: Int? = null,
+    isReadOnlyContact: Boolean = false,
+    existingAggregatedNumbers: List<String> = emptyList(),
+    allContactsForDuplicateCheck: List<ContactItem> = emptyList(),
     onSaved: (Long?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -111,6 +274,7 @@ fun ContactEditorOverlay(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isEditing = initialDraft.contactId != null
+    val defaultRegionIso = remember(context) { ContactWriteOperations.resolveDefaultCountryIso(context) }
 
     var availableAccounts by remember { mutableStateOf<List<ContactAccountOption>>(emptyList()) }
     var selectedAccount by remember {
@@ -153,13 +317,13 @@ fun ContactEditorOverlay(
         loaded.second?.let { selectedAccount = it }
     }
 
-    var prefix by remember(initialDraft) { mutableStateOf(initialDraft.prefix) }
-    var firstName by remember(initialDraft) { mutableStateOf(initialDraft.firstName) }
-    var middleName by remember(initialDraft) { mutableStateOf(initialDraft.middleName) }
-    var surname by remember(initialDraft) { mutableStateOf(initialDraft.surname) }
-    var suffix by remember(initialDraft) { mutableStateOf(initialDraft.suffix) }
-    var nickname by remember(initialDraft) { mutableStateOf(initialDraft.nickname) }
-    var showMoreNameFields by remember(initialDraft) {
+    var prefix by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.prefix) }
+    var firstName by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.firstName) }
+    var middleName by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.middleName) }
+    var surname by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.surname) }
+    var suffix by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.suffix) }
+    var nickname by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.nickname) }
+    var showMoreNameFields by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) {
         mutableStateOf(
             initialDraft.prefix.isNotBlank() ||
                 initialDraft.middleName.isNotBlank() ||
@@ -168,35 +332,47 @@ fun ContactEditorOverlay(
         )
     }
 
-    var phones by remember(initialDraft) { mutableStateOf(initialDraft.phones) }
-    var emails by remember(initialDraft) { mutableStateOf(initialDraft.emails) }
-    var company by remember(initialDraft) { mutableStateOf(initialDraft.company) }
-    var jobTitle by remember(initialDraft) { mutableStateOf(initialDraft.jobTitle) }
-    var pronouns by remember(initialDraft) { mutableStateOf(initialDraft.pronouns) }
-    var showPronounsField by remember(initialDraft) { mutableStateOf(initialDraft.pronouns.isNotBlank()) }
-    var address by remember(initialDraft) { mutableStateOf(initialDraft.address) }
-    var showAddressField by remember(initialDraft) { mutableStateOf(initialDraft.address.isNotBlank()) }
-    var birthday by remember(initialDraft) { mutableStateOf(initialDraft.birthday) }
-    var showBirthdayField by remember(initialDraft) { mutableStateOf(initialDraft.birthday.isNotBlank()) }
-    var customDate by remember(initialDraft) { mutableStateOf(initialDraft.customDate) }
-    var showDateField by remember(initialDraft) { mutableStateOf(initialDraft.customDate.isNotBlank()) }
-    var relatedName by remember(initialDraft) { mutableStateOf(initialDraft.relatedName) }
-    var showRelatedField by remember(initialDraft) { mutableStateOf(initialDraft.relatedName.isNotBlank()) }
-    var socialProfile by remember(initialDraft) { mutableStateOf(initialDraft.socialProfile) }
-    var showSocialField by remember(initialDraft) { mutableStateOf(initialDraft.socialProfile.isNotBlank()) }
-    var instantMessage by remember(initialDraft) { mutableStateOf(initialDraft.instantMessage) }
-    var showImField by remember(initialDraft) { mutableStateOf(initialDraft.instantMessage.isNotBlank()) }
-    var notes by remember(initialDraft) { mutableStateOf(initialDraft.notes) }
-    var customRingtoneUri by remember(initialDraft) { mutableStateOf(initialDraft.customRingtoneUri) }
+    var phones by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId, stateSaver = EditablePhoneListSaver) {
+        mutableStateOf(initialDraft.phones)
+    }
+    var currentAppendedIndex by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId, appendedPhoneIndex) {
+        mutableStateOf(appendedPhoneIndex)
+    }
+    var emails by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId, stateSaver = EditableEmailListSaver) {
+        mutableStateOf(initialDraft.emails)
+    }
+    var company by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.company) }
+    var jobTitle by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.jobTitle) }
+    var pronouns by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.pronouns) }
+    var showPronounsField by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.pronouns.isNotBlank()) }
+    var address by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.address) }
+    var showAddressField by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.address.isNotBlank()) }
+    var birthday by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.birthday) }
+    var showBirthdayField by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.birthday.isNotBlank()) }
+    var customDate by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.customDate) }
+    var showDateField by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.customDate.isNotBlank()) }
+    var relatedName by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.relatedName) }
+    var showRelatedField by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.relatedName.isNotBlank()) }
+    var socialProfile by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.socialProfile) }
+    var showSocialField by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.socialProfile.isNotBlank()) }
+    var instantMessage by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.instantMessage) }
+    var showImField by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.instantMessage.isNotBlank()) }
+    var notes by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.notes) }
+    var customRingtoneUri by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.customRingtoneUri) }
 
-    var previewPhotoUri by remember(initialDraft) { mutableStateOf(initialDraft.photoUri) }
-    var photoBytes by remember(initialDraft) { mutableStateOf(initialDraft.photoBytes) }
-    var removePhoto by remember(initialDraft) { mutableStateOf(false) }
+    var previewPhotoUri by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.photoUri) }
+    var photoBytes by remember(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(initialDraft.photoBytes) }
+    var removePhoto by rememberSaveable(initialDraft.contactId, initialDraft.rawContactId) { mutableStateOf(false) }
     var showPhotoSourceDialog by remember { mutableStateOf(false) }
     var showEmojiAvatarDialog by remember { mutableStateOf(false) }
+    var phoneTypePickerIndex by remember { mutableStateOf<Int?>(null) }
+    var customLabelDraft by remember { mutableStateOf("") }
+    var showCustomLabelInput by remember { mutableStateOf(false) }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var isSaving by remember { mutableStateOf(false) }
+    val saveInFlight = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var saveErrorMessage by remember { mutableStateOf<String?>(null) }
 
     val ringtoneLabel = remember(customRingtoneUri) {
         val raw = customRingtoneUri?.takeIf { it.isNotBlank() } ?: return@remember "Default"
@@ -232,22 +408,103 @@ fun ContactEditorOverlay(
         }
     }
 
-    val canSave = !isSaving && (
-        firstName.isNotBlank() ||
-            surname.isNotBlank() ||
-            nickname.isNotBlank() ||
-            company.isNotBlank() ||
-            phones.any { it.number.isNotBlank() } ||
-            emails.any { it.address.isNotBlank() }
-        )
+    val appendedEntry = currentAppendedIndex?.let { idx -> phones.getOrNull(idx) }
+    val appendedValidationError = remember(
+        currentAppendedIndex,
+        appendedEntry?.number,
+        phones,
+        existingAggregatedNumbers,
+        defaultRegionIso
+    ) {
+        val activeIdx = currentAppendedIndex
+        if (activeIdx == null || appendedEntry == null) null
+        else {
+            val candidate = appendedEntry.number.trim()
+            if (candidate.isEmpty() || ContactWriteOperations.validateNumberForSave(candidate, defaultRegionIso) == null) {
+                "Enter a valid phone number"
+            } else {
+                val otherExisting = buildList {
+                    phones.forEachIndexed { i, p ->
+                        if (i != activeIdx && p.number.isNotBlank()) add(p.number)
+                    }
+                    addAll(existingAggregatedNumbers)
+                }
+                if (ContactWriteOperations.findDuplicateNumberInContact(otherExisting, candidate, defaultRegionIso)) {
+                    "This number is already saved to this contact"
+                } else null
+            }
+        }
+    }
+    val appendedOtherContactMatch = remember(
+        currentAppendedIndex,
+        appendedEntry?.number,
+        allContactsForDuplicateCheck,
+        initialDraft.contactId,
+        defaultRegionIso
+    ) {
+        val candidate = appendedEntry?.number?.trim().orEmpty()
+        val cid = initialDraft.contactId
+        if (currentAppendedIndex == null || cid == null || candidate.isEmpty() || appendedValidationError != null) {
+            null
+        } else {
+            ContactWriteOperations.findOtherContactWithNumber(
+                contacts = allContactsForDuplicateCheck,
+                candidateNumber = candidate,
+                excludeContactId = cid,
+                defaultRegionIso = defaultRegionIso
+            )
+        }
+    }
+
+    val hasContentToSave = firstName.isNotBlank() ||
+        surname.isNotBlank() ||
+        nickname.isNotBlank() ||
+        company.isNotBlank() ||
+        phones.any { it.number.isNotBlank() } ||
+        emails.any { it.address.isNotBlank() }
+
+    val canSave = !isSaving && !isReadOnlyContact && appendedValidationError == null && hasContentToSave
+
+    fun onlyAppendedPhoneChanged(): Boolean {
+        val idx = currentAppendedIndex ?: return false
+        if (idx != appendedPhoneIndex) return false
+        if (!isEditing || phones.size != initialDraft.phones.size || idx !in phones.indices) return false
+        val sameOtherPhones = phones.indices.all { i -> i == idx || phones[i] == initialDraft.phones[i] }
+        return sameOtherPhones &&
+            prefix.trim() == initialDraft.prefix.trim() &&
+            firstName.trim() == initialDraft.firstName.trim() &&
+            middleName.trim() == initialDraft.middleName.trim() &&
+            surname.trim() == initialDraft.surname.trim() &&
+            suffix.trim() == initialDraft.suffix.trim() &&
+            nickname.trim() == initialDraft.nickname.trim() &&
+            emails == initialDraft.emails &&
+            company.trim() == initialDraft.company.trim() &&
+            jobTitle.trim() == initialDraft.jobTitle.trim() &&
+            address.trim() == initialDraft.address.trim() &&
+            notes.trim() == initialDraft.notes.trim() &&
+            pronouns.trim() == initialDraft.pronouns.trim() &&
+            birthday.trim() == initialDraft.birthday.trim() &&
+            customDate.trim() == initialDraft.customDate.trim() &&
+            relatedName.trim() == initialDraft.relatedName.trim() &&
+            socialProfile.trim() == initialDraft.socialProfile.trim() &&
+            instantMessage.trim() == initialDraft.instantMessage.trim() &&
+            photoBytes == initialDraft.photoBytes &&
+            !removePhoto &&
+            previewPhotoUri == initialDraft.photoUri &&
+            customRingtoneUri == initialDraft.customRingtoneUri
+    }
 
     fun performSave() {
         if (!canSave) return
+        if (!saveInFlight.compareAndSet(false, true)) return
+        saveErrorMessage = null
         val hasWritePerm = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.WRITE_CONTACTS
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasWritePerm) {
+            saveInFlight.set(false)
+            saveErrorMessage = "Contacts write permission required"
             Toast.makeText(context, "Contacts write permission required", Toast.LENGTH_SHORT).show()
             return
         }
@@ -278,22 +535,85 @@ fun ContactEditorOverlay(
             removePhoto = removePhoto,
             customRingtoneUri = customRingtoneUri
         )
-        scope.launch {
-            val savedId: Long? = if (isEditing) {
-                if (contactsRepository.updateContact(draft)) initialDraft.contactId else null
-            } else {
-                contactsRepository.createContact(draft)
-            }
+        val useAppendPath = currentAppendedIndex != null && onlyAppendedPhoneChanged()
+        val appendedPhone = currentAppendedIndex?.let { phones.getOrNull(it) }
+        val targetContactId = initialDraft.contactId
+
+        if (useAppendPath &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            saveInFlight.set(false)
             isSaving = false
-            if (savedId != null) {
-                Toast.makeText(context, if (isEditing) "Contact updated" else "Contact created", Toast.LENGTH_SHORT).show()
-                onSaved(savedId)
-            } else {
-                Toast.makeText(
-                    context,
-                    if (isEditing) "Failed to update contact" else "Failed to create contact",
-                    Toast.LENGTH_SHORT
-                ).show()
+            saveErrorMessage = "Contacts permission required"
+            Toast.makeText(context, "Contacts permission required", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        scope.launch {
+            try {
+                if (useAppendPath && targetContactId != null && appendedPhone != null) {
+                    val result = contactsRepository.addPhoneNumberToContact(
+                        contactId = targetContactId,
+                        phone = appendedPhone.copy(
+                            number = appendedPhone.number.trim(),
+                            label = appendedPhone.label.trim()
+                        ),
+                        rawContactId = initialDraft.rawContactId
+                    )
+                    when (result) {
+                        is AddPhoneResult.Success -> {
+                            Toast.makeText(context, "Number added to contact", Toast.LENGTH_SHORT).show()
+                            onSaved(result.contactId)
+                        }
+                        AddPhoneResult.DuplicateInContact -> {
+                            val msg = "This number is already saved to this contact"
+                            saveErrorMessage = msg
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                        AddPhoneResult.InvalidNumber -> {
+                            val msg = "Enter a valid phone number"
+                            saveErrorMessage = msg
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                        AddPhoneResult.ReadOnlyContact -> {
+                            val msg = "This contact is read-only and cannot be edited"
+                            saveErrorMessage = msg
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                        AddPhoneResult.ContactNotFound -> {
+                            val msg = "Contact is no longer available"
+                            saveErrorMessage = msg
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                        AddPhoneResult.PermissionDenied -> {
+                            val msg = "Contacts permission required"
+                            saveErrorMessage = msg
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                        is AddPhoneResult.Failed -> {
+                            val msg = "Could not save number. Please try again."
+                            saveErrorMessage = msg
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                } else {
+                    val savedId: Long? = if (isEditing) {
+                        if (contactsRepository.updateContact(draft)) initialDraft.contactId else null
+                    } else {
+                        contactsRepository.createContact(draft)
+                    }
+                    if (savedId != null) {
+                        Toast.makeText(context, if (isEditing) "Contact updated" else "Contact created", Toast.LENGTH_SHORT).show()
+                        onSaved(savedId)
+                    } else {
+                        val msg = if (isEditing) "Failed to update contact" else "Failed to create contact"
+                        saveErrorMessage = msg
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } finally {
+                isSaving = false
+                saveInFlight.set(false)
             }
         }
     }
@@ -490,6 +810,24 @@ fun ContactEditorOverlay(
                     }
                 }
 
+                if (isReadOnlyContact || !saveErrorMessage.isNullOrBlank()) {
+                    item(key = "editor_status_banner") {
+                        SheetGroupedSurface {
+                            Text(
+                                text = if (isReadOnlyContact) {
+                                    "This contact is read-only and cannot be edited."
+                                } else {
+                                    saveErrorMessage.orEmpty()
+                                },
+                                fontFamily = NeutralSansFamily,
+                                fontSize = 13.sp,
+                                color = palette.missedCallRed,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
+
                 // R13/R16 Phone Numbers Card (Red (-) remove + type label + green (+) add phone)
                 item(key = "phone_fields") {
                     SheetGroupedSurface {
@@ -503,20 +841,31 @@ fun ContactEditorOverlay(
                             ) {
                                 EditorCircleMinusButton(
                                     contentDescription = "Remove phone",
-                                    onClick = { phones = phones.toMutableList().also { it.removeAt(idx) } }
+                                    onClick = {
+                                        phones = phones.toMutableList().also { it.removeAt(idx) }
+                                        currentAppendedIndex = when {
+                                            currentAppendedIndex == null -> null
+                                            idx == currentAppendedIndex -> null
+                                            idx < currentAppendedIndex!! -> currentAppendedIndex!! - 1
+                                            else -> currentAppendedIndex
+                                        }
+                                    }
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = "${phoneTypeLabel(entry.type).lowercase()} ›",
+                                    text = "${phoneTypeLabel(entry.type, entry.label).lowercase()} ›",
                                     fontFamily = NeutralSansFamily,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = palette.characterPink,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            val nextType = cyclePhoneType(entry.type)
-                                            phones = phones.toMutableList().also { it[idx] = entry.copy(type = nextType) }
+                                        .clickable(role = Role.Button) {
+                                            customLabelDraft = if (entry.type == ContactsContract.CommonDataKinds.Phone.TYPE_CUSTOM) {
+                                                entry.label
+                                            } else ""
+                                            showCustomLabelInput = entry.type == ContactsContract.CommonDataKinds.Phone.TYPE_CUSTOM
+                                            phoneTypePickerIndex = idx
                                         }
                                         .padding(horizontal = 6.dp, vertical = 8.dp)
                                 )
@@ -530,11 +879,25 @@ fun ContactEditorOverlay(
                                 BareInlineField(
                                     value = entry.number,
                                     onValueChange = { newVal ->
+                                        saveErrorMessage = null
                                         phones = phones.toMutableList().also { it[idx] = entry.copy(number = newVal) }
                                     },
                                     placeholder = "Phone",
                                     modifier = Modifier.weight(1f)
                                 )
+                            }
+                            if (idx == currentAppendedIndex) {
+                                val warnText = appendedValidationError
+                                    ?: appendedOtherContactMatch?.let { "Also saved under ${it.displayName}" }
+                                if (warnText != null) {
+                                    Text(
+                                        text = warnText,
+                                        fontFamily = NeutralSansFamily,
+                                        fontSize = 12.sp,
+                                        color = if (appendedValidationError != null) palette.missedCallRed else palette.accentPeach,
+                                        modifier = Modifier.padding(start = 44.dp, end = 16.dp, bottom = 8.dp)
+                                    )
+                                }
                             }
                             SheetHairlineDivider()
                         }
@@ -782,6 +1145,103 @@ fun ContactEditorOverlay(
                     removePhoto = false
                     pendingCropUri = null
                 }
+            )
+        }
+    }
+
+    phoneTypePickerIndex?.let { idx ->
+        val entry = phones.getOrNull(idx)
+        if (entry == null) {
+            phoneTypePickerIndex = null
+        } else {
+            AlertDialog(
+                onDismissRequest = {
+                    phoneTypePickerIndex = null
+                    showCustomLabelInput = false
+                },
+                containerColor = palette.bottomSheet,
+                title = { Text("Phone label", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        PHONE_TYPE_OPTIONS.forEachIndexed { optionIdx, (typeCode, optionLabel) ->
+                            val isSelected = entry.type == typeCode && !showCustomLabelInput ||
+                                (typeCode == ContactsContract.CommonDataKinds.Phone.TYPE_CUSTOM && showCustomLabelInput)
+                            SegmentedListItem(
+                                index = optionIdx,
+                                count = PHONE_TYPE_OPTIONS.size,
+                                onClick = {
+                                    if (typeCode == ContactsContract.CommonDataKinds.Phone.TYPE_CUSTOM) {
+                                        showCustomLabelInput = true
+                                    } else {
+                                        phones = phones.toMutableList().also {
+                                            it[idx] = entry.copy(type = typeCode, label = "")
+                                        }
+                                        phoneTypePickerIndex = null
+                                        showCustomLabelInput = false
+                                    }
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(optionLabel, fontFamily = NeutralSansFamily, fontSize = 14.5.sp, color = palette.primaryText)
+                                    if (isSelected) {
+                                        Text("Selected", fontFamily = NeutralSansFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.characterPink)
+                                    }
+                                }
+                            }
+                        }
+                        if (showCustomLabelInput) {
+                            Spacer(Modifier.height(6.dp))
+                            SheetGroupedSurface {
+                                InlinePillField(
+                                    value = customLabelDraft,
+                                    onValueChange = { customLabelDraft = it },
+                                    placeholder = "Custom label (e.g. Assistant)"
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (showCustomLabelInput) {
+                        TextButton(onClick = {
+                            val cleanLabel = customLabelDraft.trim()
+                            phones = phones.toMutableList().also {
+                                it[idx] = entry.copy(
+                                    type = ContactsContract.CommonDataKinds.Phone.TYPE_CUSTOM,
+                                    label = cleanLabel.ifBlank { "Custom" }
+                                )
+                            }
+                            phoneTypePickerIndex = null
+                            showCustomLabelInput = false
+                        }) {
+                            Text("Apply", color = palette.characterPink, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        TextButton(onClick = {
+                            phoneTypePickerIndex = null
+                            showCustomLabelInput = false
+                        }) {
+                            Text("Close", color = palette.secondaryText)
+                        }
+                    }
+                },
+                dismissButton = if (showCustomLabelInput) {
+                    {
+                        TextButton(onClick = {
+                            phoneTypePickerIndex = null
+                            showCustomLabelInput = false
+                        }) {
+                            Text("Cancel", color = palette.secondaryText)
+                        }
+                    }
+                } else null
             )
         }
     }
@@ -1111,20 +1571,13 @@ private fun ExpandableContactDataRow(
     }
 }
 
-private fun phoneTypeLabel(type: Int): String = when (type) {
+private fun phoneTypeLabel(type: Int, customLabel: String = ""): String = when (type) {
     ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE -> "Mobile"
     ContactsContract.CommonDataKinds.Phone.TYPE_HOME -> "Home"
     ContactsContract.CommonDataKinds.Phone.TYPE_WORK -> "Work"
     ContactsContract.CommonDataKinds.Phone.TYPE_MAIN -> "Main"
+    ContactsContract.CommonDataKinds.Phone.TYPE_CUSTOM -> customLabel.trim().ifBlank { "Custom" }
     else -> "Other"
-}
-
-private fun cyclePhoneType(current: Int): Int = when (current) {
-    ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE -> ContactsContract.CommonDataKinds.Phone.TYPE_HOME
-    ContactsContract.CommonDataKinds.Phone.TYPE_HOME -> ContactsContract.CommonDataKinds.Phone.TYPE_WORK
-    ContactsContract.CommonDataKinds.Phone.TYPE_WORK -> ContactsContract.CommonDataKinds.Phone.TYPE_MAIN
-    ContactsContract.CommonDataKinds.Phone.TYPE_MAIN -> ContactsContract.CommonDataKinds.Phone.TYPE_OTHER
-    else -> ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
 }
 
 private fun emailTypeLabel(type: Int): String = when (type) {

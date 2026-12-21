@@ -75,8 +75,14 @@ import com.aura.phone.AuraApplication
 import com.aura.phone.R
 import com.aura.phone.core.designsystem.components.LineIcon
 import com.aura.phone.core.calllog.CallLogFastCache
+import com.aura.phone.core.contacts.ContactWriteOperations
+import com.aura.phone.core.contacts.EditableContactDraft
+import com.aura.phone.core.contacts.EditableContactPhone
 import com.aura.phone.core.contacts.MyProfileCard
 import com.aura.phone.core.contacts.SystemContactsRepository
+import com.aura.phone.ui.contacts.AddNumberOptionsSheet
+import com.aura.phone.ui.contacts.NullableEditableContactDraftSaver
+import com.aura.phone.ui.contacts.SelectExistingContactSheet
 import com.aura.phone.core.designsystem.components.SimSelectionDialog
 import com.aura.phone.core.designsystem.components.blockOrReportNumber
 import com.aura.phone.core.designsystem.components.isolateBackgroundWhen
@@ -405,12 +411,50 @@ class MainActivity : ComponentActivity() {
                 var pendingSimCallNumber by remember { mutableStateOf<String?>(null) }
                 var pendingConfirmCall by remember { mutableStateOf<Pair<String, SimAccount?>?>(null) }
                 var ussdDialogState by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
-                var contactEditorDraft by remember { mutableStateOf<com.aura.phone.core.contacts.EditableContactDraft?>(null) }
+                var contactEditorDraft by rememberSaveable(stateSaver = NullableEditableContactDraftSaver) {
+                    mutableStateOf<EditableContactDraft?>(null)
+                }
+                var pendingAddNumber by rememberSaveable { mutableStateOf<String?>(null) }
+                var showAddToExistingPicker by rememberSaveable { mutableStateOf(false) }
+                var addNumberTargetValue by rememberSaveable { mutableStateOf<String?>(null) }
+                var reopenDialpadAfterAddFlow by rememberSaveable { mutableStateOf(false) }
+                var editorAppendedPhoneIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+                var editorIsReadOnly by rememberSaveable { mutableStateOf(false) }
+                var editorAggregatedNumbers by rememberSaveable { mutableStateOf<ArrayList<String>>(ArrayList()) }
+                var isSelectingExistingContact by remember { mutableStateOf(false) }
                 var clearDialpadOnEditorSave by rememberSaveable { mutableStateOf(false) }
                 var appliedStartupPrefs by rememberSaveable { mutableStateOf(false) }
                 var lastExitBackMillis by remember { mutableLongStateOf(0L) }
                 var showExitConfirmPill by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
+
+                val defaultRegionIso = remember { ContactWriteOperations.resolveDefaultCountryIso(this@MainActivity) }
+
+                fun clearAddEditorMeta() {
+                    editorAppendedPhoneIndex = null
+                    editorIsReadOnly = false
+                    editorAggregatedNumbers = ArrayList()
+                }
+
+                fun openAddNumberOptions(rawNumber: String, fromDialpadSheet: Boolean = false) {
+                    val validated = ContactWriteOperations.validateNumberForSave(rawNumber, defaultRegionIso)
+                    if (validated == null) {
+                        Toast.makeText(this@MainActivity, "Cannot save private or invalid number", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    reopenDialpadAfterAddFlow = fromDialpadSheet
+                    if (fromDialpadSheet) {
+                        showDialpad = false
+                    }
+                    pendingAddNumber = validated.originalDialString
+                }
+
+                fun restoreDialpadIfNeeded() {
+                    if (reopenDialpadAfterAddFlow) {
+                        reopenDialpadAfterAddFlow = false
+                        showDialpad = true
+                    }
+                }
 
                 val recentsListState = rememberLazyListState()
                 val contactsListState = rememberLazyListState()
@@ -431,6 +475,11 @@ class MainActivity : ComponentActivity() {
                             showPosterStudio = false
                             showRemindersSheet = false
                             contactEditorDraft = null
+                            clearAddEditorMeta()
+                            pendingAddNumber = null
+                            showAddToExistingPicker = false
+                            addNumberTargetValue = null
+                            reopenDialpadAfterAddFlow = false
                             clearDialpadOnEditorSave = false
                             pendingSimCallNumber = null
                             clearOverlaysOnDialpadLaunch = false
@@ -708,7 +757,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val hasFullOverlay = showSearchScreen || showSettingsScreen || showSpamShield || showPosterStudio || contactEditorDraft != null
-                val hasBlockingOverlay = hasFullOverlay || showDialpad || showRemindersSheet || pendingSimCallNumber != null || pendingConfirmCall != null || ussdDialogState != null
+                val hasBlockingOverlay = hasFullOverlay || showDialpad || showRemindersSheet || pendingAddNumber != null || showAddToExistingPicker || pendingSimCallNumber != null || pendingConfirmCall != null || ussdDialogState != null
 
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -792,17 +841,22 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onEditBeforeCall = editNumberBeforeCall,
                                             onOpenContactByNumber = { num ->
-                                                val digits = num.filter { it.isDigit() }
                                                 val match = contacts.firstOrNull { c ->
                                                     c.phones.any { p ->
-                                                        val pDigits = p.normalizedNumber.ifBlank { p.number }.filter { it.isDigit() }
-                                                        p.number == num || (digits.isNotEmpty() && if (digits.length >= 10 && pDigits.length >= 10) pDigits.takeLast(10) == digits.takeLast(10) else pDigits == digits)
+                                                        ContactWriteOperations.areNumbersEquivalent(
+                                                            p.normalizedNumber.ifBlank { p.number },
+                                                            num,
+                                                            defaultRegionIso
+                                                        ) || p.number.trim() == num.trim()
                                                     }
                                                 }
                                                 if (match != null) {
                                                     pendingContactDetail = match
                                                     currentDestination = MainDestination.CONTACTS
                                                 }
+                                            },
+                                            onSaveUnsavedNumber = { num ->
+                                                openAddNumberOptions(num, fromDialpadSheet = false)
                                             },
                                             layoutMode = appSettings.recentsLayoutMode,
                                             onLayoutModeChange = { newMode ->
@@ -867,6 +921,7 @@ class MainActivity : ComponentActivity() {
                                             onEditBeforeCall = editNumberBeforeCall,
                                             onOpenContactEditor = { draft ->
                                                 clearDialpadOnEditorSave = false
+                                                clearAddEditorMeta()
                                                 contactEditorDraft = draft
                                             },
                                             showContactPhotos = appSettings.showContactPhotos,
@@ -910,10 +965,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             },
                                             onAddContact = { num ->
-                                                clearDialpadOnEditorSave = true
-                                                contactEditorDraft = com.aura.phone.core.contacts.EditableContactDraft(
-                                                    phones = listOf(com.aura.phone.core.contacts.EditableContactPhone(num))
-                                                )
+                                                openAddNumberOptions(num, fromDialpadSheet = false)
                                             }
                                         )
                                         MainDestination.VOICEMAIL -> VoicemailScreen(
@@ -996,11 +1048,7 @@ class MainActivity : ComponentActivity() {
                             hasContactsPermission = hasContactsPerm,
                             onPlaceCall = makeCall,
                             onAddContact = { num ->
-                                showDialpad = false
-                                clearDialpadOnEditorSave = true
-                                contactEditorDraft = com.aura.phone.core.contacts.EditableContactDraft(
-                                    phones = listOf(com.aura.phone.core.contacts.EditableContactPhone(num))
-                                )
+                                openAddNumberOptions(num, fromDialpadSheet = true)
                             },
                             onSetDefaultSim = { simId ->
                                 scope.launch { settingsRepository.setDefaultSimId(simId) }
@@ -1162,26 +1210,131 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        // Add unsaved number options sheet (Create new contact / Add to existing contact)
+                        pendingAddNumber?.let { targetNum ->
+                            AddNumberOptionsSheet(
+                                phoneNumber = targetNum,
+                                onCreateNew = {
+                                    pendingAddNumber = null
+                                    clearAddEditorMeta()
+                                    clearDialpadOnEditorSave = reopenDialpadAfterAddFlow || currentDestination == MainDestination.KEYPAD
+                                    contactEditorDraft = EditableContactDraft(
+                                        phones = listOf(EditableContactPhone(targetNum))
+                                    )
+                                },
+                                onAddToExisting = {
+                                    pendingAddNumber = null
+                                    addNumberTargetValue = targetNum
+                                    showAddToExistingPicker = true
+                                },
+                                onDismiss = {
+                                    pendingAddNumber = null
+                                    restoreDialpadIfNeeded()
+                                }
+                            )
+                        }
+
+                        // Select existing contact sheet for appending an unsaved number
+                        if (showAddToExistingPicker) {
+                            val targetNum = addNumberTargetValue.orEmpty()
+                            SelectExistingContactSheet(
+                                contacts = contacts,
+                                pendingNumber = targetNum,
+                                hasContactsPermission = hasContactsPerm,
+                                showContactPhotos = appSettings.showContactPhotos,
+                                useDotMatrixAvatars = appSettings.dotMatrixAvatars,
+                                isSelectingContact = isSelectingExistingContact,
+                                onRequestPermission = { permissionsLauncher.launch(requiredPermissions) },
+                                onSelectContact = { picked ->
+                                    if (isSelectingExistingContact) return@SelectExistingContactSheet
+                                    val validated = ContactWriteOperations.validateNumberForSave(targetNum, defaultRegionIso)
+                                    if (validated == null) {
+                                        Toast.makeText(this@MainActivity, "Cannot save private or invalid number", Toast.LENGTH_SHORT).show()
+                                        showAddToExistingPicker = false
+                                        addNumberTargetValue = null
+                                        restoreDialpadIfNeeded()
+                                        return@SelectExistingContactSheet
+                                    }
+                                    isSelectingExistingContact = true
+                                    scope.launch {
+                                        try {
+                                            val loaded = contactsRepository.loadFullContactDetails(picked.id)
+                                            if (loaded == null) {
+                                                Toast.makeText(this@MainActivity, "Contact is no longer available", Toast.LENGTH_SHORT).show()
+                                                return@launch
+                                            }
+                                            if (loaded.isReadOnly) {
+                                                Toast.makeText(this@MainActivity, "This contact is read-only and cannot be edited", Toast.LENGTH_SHORT).show()
+                                                return@launch
+                                            }
+                                            val existingNumbers = loaded.aggregatedPhoneNumbers +
+                                                loaded.draft.phones.mapNotNull { it.number.takeIf(String::isNotBlank) }
+                                            if (ContactWriteOperations.findDuplicateNumberInContact(
+                                                    existingNumbers = existingNumbers,
+                                                    candidateNumber = validated.originalDialString,
+                                                    defaultRegionIso = defaultRegionIso
+                                                )
+                                            ) {
+                                                Toast.makeText(this@MainActivity, "This number is already saved to ${loaded.displayName}", Toast.LENGTH_SHORT).show()
+                                                return@launch
+                                            }
+                                            val basePhones = loaded.draft.phones.filter { it.number.isNotBlank() }
+                                            val appendedPhone = EditableContactPhone(
+                                                number = validated.originalDialString,
+                                                type = android.provider.ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
+                                            )
+                                            val nextPhones = basePhones + appendedPhone
+                                            editorAppendedPhoneIndex = nextPhones.lastIndex
+                                            editorIsReadOnly = loaded.isReadOnly
+                                            editorAggregatedNumbers = ArrayList(loaded.aggregatedPhoneNumbers)
+                                            clearDialpadOnEditorSave = false
+                                            showAddToExistingPicker = false
+                                            addNumberTargetValue = null
+                                            contactEditorDraft = loaded.draft.copy(phones = nextPhones)
+                                        } finally {
+                                            isSelectingExistingContact = false
+                                        }
+                                    }
+                                },
+                                onDismiss = {
+                                    showAddToExistingPicker = false
+                                    addNumberTargetValue = null
+                                    restoreDialpadIfNeeded()
+                                }
+                            )
+                        }
+
                         // Contact Editor Overlay (Create & Edit Contact above bottom navigation)
                         contactEditorDraft?.let { draft ->
+                            val wasAppendMode = editorAppendedPhoneIndex != null
                             com.aura.phone.ui.contacts.ContactEditorOverlay(
                                 initialDraft = draft,
                                 contactsRepository = contactsRepository,
                                 defaultAccountName = appSettings.defaultContactAccountName,
                                 defaultAccountType = appSettings.defaultContactAccountType,
                                 hasDefaultAccountChoice = appSettings.hasDefaultContactAccountChoice,
-                                onSaved = {
+                                appendedPhoneIndex = editorAppendedPhoneIndex,
+                                isReadOnlyContact = editorIsReadOnly,
+                                existingAggregatedNumbers = editorAggregatedNumbers,
+                                allContactsForDuplicateCheck = contacts,
+                                onSaved = { savedId ->
                                     val shouldClearDialpad = clearDialpadOnEditorSave
                                     contactEditorDraft = null
+                                    clearAddEditorMeta()
                                     clearDialpadOnEditorSave = false
                                     if (shouldClearDialpad) dialedNumber = ""
-                                    scope.launch {
-                                        (contactsRepository as? SystemContactsRepository)?.refreshContacts()
+                                    restoreDialpadIfNeeded()
+                                    if (savedId != null && !wasAppendMode) {
+                                        scope.launch {
+                                            (contactsRepository as? SystemContactsRepository)?.refreshContacts()
+                                        }
                                     }
                                 },
                                 onDismiss = {
                                     contactEditorDraft = null
+                                    clearAddEditorMeta()
                                     clearDialpadOnEditorSave = false
+                                    restoreDialpadIfNeeded()
                                 }
                             )
                         }
@@ -1291,6 +1444,8 @@ class MainActivity : ComponentActivity() {
                             showPosterStudio ||
                             showRemindersSheet ||
                             contactEditorDraft != null ||
+                            pendingAddNumber != null ||
+                            showAddToExistingPicker ||
                             pendingConfirmCall != null ||
                             pendingSimCallNumber != null ||
                             ussdDialogState != null ||

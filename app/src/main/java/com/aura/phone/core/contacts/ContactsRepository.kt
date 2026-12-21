@@ -93,6 +93,11 @@ interface ContactsRepository {
     suspend fun loadFullContactDetails(contactId: Long): ContactDetailsFull? = null
     suspend fun createContact(draft: EditableContactDraft): Long? = null
     suspend fun updateContact(draft: EditableContactDraft): Boolean = false
+    suspend fun addPhoneNumberToContact(
+        contactId: Long,
+        phone: EditableContactPhone,
+        rawContactId: Long? = null
+    ): AddPhoneResult = AddPhoneResult.Failed("Not supported")
     suspend fun deleteContact(contactId: Long): Boolean = false
     suspend fun updateContactRingtone(contactId: Long, ringtoneUri: String?): Boolean = false
 }
@@ -312,8 +317,90 @@ class SystemContactsRepository(
 
     override suspend fun updateContact(draft: EditableContactDraft): Boolean =
         withContext(Dispatchers.IO) {
-            ContactWriteOperations.updateContact(context, draft)
+            val ok = ContactWriteOperations.updateContact(context, draft)
+            if (ok && draft.contactId != null) {
+                refreshSingleContact(draft.contactId)
+            }
+            ok
         }
+
+    override suspend fun addPhoneNumberToContact(
+        contactId: Long,
+        phone: EditableContactPhone,
+        rawContactId: Long?
+    ): AddPhoneResult = withContext(Dispatchers.IO) {
+        val result = ContactWriteOperations.appendPhoneNumberToContact(
+            context = context,
+            contactId = contactId,
+            rawContactId = rawContactId,
+            phone = phone
+        )
+        if (result is AddPhoneResult.Success) {
+            refreshSingleContact(contactId)
+        }
+        result
+    }
+
+    /**
+     * Targeted single-contact refresh avoiding a full-database reload after adding or editing one contact.
+     */
+    fun refreshSingleContact(contactId: Long) {
+        if (contactId <= 0L || !hasReadContactsPermission()) return
+        val updated = queryContacts(starredOnly = false, targetContactId = contactId).firstOrNull() ?: return
+        synchronized(stateLock) {
+            val currentAll = allContactsFlow.value
+            val idx = currentAll.indexOfFirst { it.id == contactId }
+            val nextAll = if (idx >= 0) {
+                currentAll.toMutableList().apply { set(idx, updated) }
+            } else if (allContactsInitialized) {
+                (currentAll + updated).sortedBy { it.displayName.lowercase() }
+            } else {
+                currentAll
+            }
+            if (nextAll !== currentAll) {
+                allContactsFlow.value = nextAll
+            }
+            if (starredInitialized || starredContactsFlow.subscriptionCount.value > 0) {
+                val currentStarred = starredContactsFlow.value
+                val starIdx = currentStarred.indexOfFirst { it.id == contactId }
+                starredContactsFlow.value = when {
+                    updated.isStarred && starIdx >= 0 -> currentStarred.toMutableList().apply { set(starIdx, updated) }
+                    updated.isStarred -> (currentStarred + updated).sortedBy { it.displayName.lowercase() }
+                    starIdx >= 0 -> currentStarred.filterNot { it.id == contactId }
+                    else -> currentStarred
+                }
+            }
+            if (phoneIndex.isNotEmpty() || nextAll.isNotEmpty()) {
+                val updatedMap = HashMap(phoneIndex)
+                val lookupUri = if (updated.lookupKey.isNotBlank()) {
+                    "content://com.android.contacts/contacts/lookup/${Uri.encode(updated.lookupKey)}/${updated.id}"
+                } else null
+                // Remove stale entries pointing to this contact before inserting its current numbers.
+                updatedMap.entries.removeAll { it.value.contactId == contactId }
+                for (phone in updated.phones) {
+                    val identity = ResolvedContactIdentity(
+                        displayName = updated.displayName,
+                        numberLabel = phone.label.takeIf { it.isNotBlank() },
+                        lookupKey = updated.lookupKey.takeIf { it.isNotBlank() },
+                        photoUri = updated.photoUri,
+                        contactId = updated.id,
+                        lookupUri = lookupUri
+                    )
+                    val norm = PhoneNumberNormalizer.normalize(phone.normalizedNumber.ifBlank { phone.number })
+                    if (norm.canonicalKey.isNotBlank()) updatedMap.putIfAbsent(norm.canonicalKey, identity)
+                    val rawTrim = phone.number.trim()
+                    if (rawTrim.isNotEmpty()) updatedMap.putIfAbsent(rawTrim, identity)
+                    if (norm.digitsOnly.length >= 10) {
+                        updatedMap.putIfAbsent(norm.digitsOnly.takeLast(10), identity)
+                    } else if (norm.digitsOnly.isNotEmpty()) {
+                        updatedMap.putIfAbsent(norm.digitsOnly, identity)
+                    }
+                }
+                phoneIndex = updatedMap
+                phoneIndexDirty = false
+            }
+        }
+    }
 
     override suspend fun deleteContact(contactId: Long): Boolean =
         withContext(Dispatchers.IO) {
@@ -369,7 +456,7 @@ class SystemContactsRepository(
         }
     }
 
-    private fun queryContacts(starredOnly: Boolean): List<ContactItem> {
+    private fun queryContacts(starredOnly: Boolean, targetContactId: Long? = null): List<ContactItem> {
         val hasPermission = hasReadContactsPermission()
 
         if (!hasPermission) {
@@ -378,7 +465,12 @@ class SystemContactsRepository(
         }
 
         val contactsMap = linkedMapOf<Long, ContactBuilder>()
-        val selection = if (starredOnly) "${ContactsContract.CommonDataKinds.Phone.STARRED} = 1" else null
+        val selection = when {
+            targetContactId != null -> "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?"
+            starredOnly -> "${ContactsContract.CommonDataKinds.Phone.STARRED} = 1"
+            else -> null
+        }
+        val selectionArgs = targetContactId?.let { arrayOf(it.toString()) }
         val sortOrder = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} COLLATE NOCASE ASC"
 
         try {
@@ -386,7 +478,7 @@ class SystemContactsRepository(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 PROJECTION,
                 selection,
-                null,
+                selectionArgs,
                 sortOrder
             )?.use { cursor ->
                 val idIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
