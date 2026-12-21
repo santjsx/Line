@@ -25,7 +25,7 @@ const ESSENTIALS = [
     tint: "text-[#B5A0E8]",
     title: "Fast Unicode T9 and favorites",
     detail:
-      "Jump straight to frequent callers with favorites cards, scrub A–Z contacts smoothly, and dial from a 12-key pad engineered against key shifts.",
+      "Jump straight to frequent callers with favorites cards, scrub A–Z contacts smoothly, save unsaved numbers to new or existing contacts, and dial from a 12-key pad engineered against key shifts.",
   },
   {
     icon: ShieldVerifiedIcon,

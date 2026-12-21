@@ -4,8 +4,8 @@
   <p>A native Android dialer with custom contact posters and a distinctive Vice City-inspired interface.</p>
   <p>
     <a href="https://get-line.pages.dev">Website</a> ·
-    <a href="https://github.com/santjsx/Line/releases/download/v1.0.12/Line-v1.0.12.apk">Download APK (v1.0.12)</a> ·
-    <a href="https://github.com/santjsx/Line/releases/tag/v1.0.12">Release notes</a>
+    <a href="https://github.com/santjsx/Line/releases/download/v1.0.13/Line-v1.0.13.apk">Download APK (v1.0.13)</a> ·
+    <a href="https://github.com/santjsx/Line/releases/tag/v1.0.13">Release notes</a>
   </p>
 </div>
 
@@ -16,9 +16,9 @@
   <img src="docs/assets/screenshots/calling.webp" alt="Active call screen" width="205" />
 </p>
 
-## What's new in v1.0.12
+## What's new in v1.0.13
 
-Poster Studio now lets you choose custom colors with RGB sliders or hex codes and use a gallery photo as an avatar with or without initials. Switching tabs keeps your avatar edits. Restoring the default poster keeps Studio open and leaves the contact photo unchanged.
+Saving an unsaved number from the keypad, dialpad, call history details, or long-press menu now lets you either create a new contact or add it to an existing contact. Choose custom phone labels, avoid country-aware duplicates, and keep existing contact details, posters, and primary numbers intact.
 
 ## Features
 
