@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useState } from "react";
+import { LINE_RELEASE } from "@/lib/release";
 
 interface PosterView {
   id: string;
@@ -19,7 +20,7 @@ const POSTER_VIEWS: PosterView[] = [
     title: "Full-bleed arrival without pocket slips",
     description:
       "A contact's custom poster fills the lock screen behind Line's clean incoming call controls so arrivals look intentional without accidental taps.",
-    src: "/assets/screenshots/poster-incoming.webp",
+    src: `/assets/screenshots/poster-incoming.webp?v=${LINE_RELEASE.version}`,
     alt: "Line incoming call screen showing Aarav Sharma contact poster on Jio 5G",
   },
   {
@@ -28,7 +29,7 @@ const POSTER_VIEWS: PosterView[] = [
     title: "Controls tuned to every palette",
     description:
       "Action chips and typography adapt contrast automatically against bright photos or twilight gradients so speaker, mute, and end-call stay clear.",
-    src: "/assets/screenshots/poster-calling.webp",
+    src: `/assets/screenshots/poster-calling.webp?v=${LINE_RELEASE.version}`,
     alt: "Line active call screen for Aarav Sharma with adaptive call controls over contact poster",
   },
   {
@@ -37,7 +38,7 @@ const POSTER_VIEWS: PosterView[] = [
     title: "Calm fallback when no poster is set",
     description:
       "Contacts without a custom poster fall back cleanly to a compact monogram avatar on a dark plum canvas.",
-    src: "/assets/screenshots/incoming.webp",
+    src: `/assets/screenshots/incoming.webp?v=${LINE_RELEASE.version}`,
     alt: "Line incoming call screen for Ananya Iyer showing monogram avatar on dark plum canvas",
   },
 ];

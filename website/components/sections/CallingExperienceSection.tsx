@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { PauseIcon, PlayIcon } from "@/components/icons/LineSignatureIcons";
+import { LINE_RELEASE } from "@/lib/release";
 
 export function CallingExperienceSection() {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -97,7 +98,7 @@ export function CallingExperienceSection() {
               <video
                 ref={videoRef}
                 className="aspect-[9/20] h-auto w-full object-cover"
-                poster="/assets/screenshots/dialpad-t9.webp"
+                poster={`/assets/screenshots/dialpad-t9.webp?v=${LINE_RELEASE.version}`}
                 muted
                 playsInline
                 loop
@@ -111,7 +112,7 @@ export function CallingExperienceSection() {
               </video>
             ) : (
               <Image
-                src="/assets/screenshots/dialpad-t9.webp"
+                src={`/assets/screenshots/dialpad-t9.webp?v=${LINE_RELEASE.version}`}
                 alt="Line dialpad T9 matching a contact before placing a native call"
                 width={540}
                 height={1200}

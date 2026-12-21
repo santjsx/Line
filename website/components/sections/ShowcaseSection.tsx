@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { CloseIcon } from "@/components/icons/LineSignatureIcons";
+import { LINE_RELEASE } from "@/lib/release";
 
 interface ShowcaseItem {
   id: string;
@@ -20,7 +21,7 @@ const ITEMS: ShowcaseItem[] = [
     title: "Grouped call history",
     subtitle:
       "Consecutive calls fold cleanly by day and caller with subtle directional marks.",
-    src: "/assets/screenshots/recent.webp",
+    src: `/assets/screenshots/recent.webp?v=${LINE_RELEASE.version}`,
     alt: "Line Recents screen with grouped call history and floating navigation",
     width: 540,
     height: 1200,
@@ -30,7 +31,7 @@ const ITEMS: ShowcaseItem[] = [
     title: "Fixed-geometry T9 keypad",
     subtitle:
       "Match names or numbers without shifting, with inline SIM switching.",
-    src: "/assets/screenshots/dialpad-t9.webp",
+    src: `/assets/screenshots/dialpad-t9.webp?v=${LINE_RELEASE.version}`,
     alt: "Line dialpad keypad showing live Priya Deshmukh T9 contact match above the 12-key grid",
     width: 540,
     height: 1200,
@@ -40,7 +41,7 @@ const ITEMS: ShowcaseItem[] = [
     title: "Favorites and quick index",
     subtitle:
       "Keep frequent people pinned above and scrub directly down your A to Z contact list.",
-    src: "/assets/screenshots/contacts.webp",
+    src: `/assets/screenshots/contacts.webp?v=${LINE_RELEASE.version}`,
     alt: "Line Contacts view showing Favorites cards and alphabetical scrubber",
     width: 540,
     height: 1200,

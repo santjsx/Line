@@ -41,7 +41,7 @@ export function HeroSection() {
         <figure className="hero-enter-stage mt-9 w-[244px] sm:mt-11 sm:w-[272px]">
           <div className="device-frame overflow-hidden">
             <Image
-              src="/assets/screenshots/poster-calling.webp"
+              src={`/assets/screenshots/poster-calling.webp?v=${LINE_RELEASE.version}`}
               alt="Line active call screen showing Aarav Sharma contact poster with adaptive dark controls"
               width={540}
               height={1200}
