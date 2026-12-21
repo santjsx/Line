@@ -34,7 +34,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
@@ -1432,11 +1432,12 @@ private fun SuggestedContactCard(
     onDismiss: () -> Unit
 ) {
     val palette = LocalAuraPalette.current
-    val config = LocalConfiguration.current
-    val fontScale = LocalDensity.current.fontScale
+    val density = LocalDensity.current
+    val widthDp = with(density) { kotlin.math.round(LocalWindowInfo.current.containerSize.width / this.density).toInt() }
+    val fontScale = density.fontScale
     // Show ~2 complete compact cards at standard phone width, expanding smoothly for large fonts
-    val cardWidth = remember(config.screenWidthDp, fontScale) {
-        val twoColTarget = ((config.screenWidthDp - 32) / 2f).coerceIn(178f, 220f)
+    val cardWidth = remember(widthDp, fontScale) {
+        val twoColTarget = ((widthDp - 32) / 2f).coerceIn(178f, 220f)
         if (fontScale >= 1.3f) twoColTarget.coerceAtLeast(204f).dp else twoColTarget.dp
     }
 
@@ -1556,6 +1557,7 @@ private fun semanticCallDirectionVisuals(
 @Composable
 fun RecentCallItem(
     group: CallGroup,
+    modifier: Modifier = Modifier,
     resolvedDisplayName: String = group.displayName,
     isSavedContact: Boolean = false,
     photoUri: String? = null,
@@ -1571,8 +1573,7 @@ fun RecentCallItem(
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
     onInfoClick: (() -> Unit)? = null,
-    onCallClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onCallClick: () -> Unit
 ) {
     val palette = LocalAuraPalette.current
     val isMissed = group.direction == CallDirection.MISSED || group.direction == CallDirection.REJECTED

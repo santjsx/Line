@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
   <group android:scaleX="0.088" android:scaleY="0.088" android:translateX="-0.9120" android:translateY="-0.1200">
-    <path android:pathData="M400 403 C374 426 354 460 349 484 C340 526 357 573 383 620 C412 673 445 716 475 752 C510 792 544 819 577 841 C625 873 666 892 708 897 C754 903 787 892 815 865 C834 847 851 826 856 806 C862 784 851 765 833 751 C801 725 766 702 741 686 C723 674 707 682 692 696 L666 720 C649 736 632 736 613 725 C579 704 554 676 531 649 C512 627 500 608 502 592 C500 578 510 565 525 550 L546 525 C562 507 559 490 549 471 L510 400 C500 381 485 370 465 371 C442 370 420 386 400 403 Z">
+    <path android:pathData="@string/line_path_handset">
         <aapt:attr name="android:fillColor">
             <gradient android:startX="370" android:startY="370" android:endX="840" android:endY="900" android:tileMode="clamp">
                 <item android:offset="0" android:color="#F0E6E3"/>
@@ -10,7 +10,7 @@
             </gradient>
         </aapt:attr>
     </path>
-    <path android:pathData="M690 332 C796 351 885 441 899 572 C903 590 892 604 875 605 C858 606 847 594 845 577 C833 483 772 409 681 383 C665 379 657 366 662 351 C667 336 677 330 690 332 Z">
+    <path android:pathData="@string/line_path_outer_wave">
         <aapt:attr name="android:fillColor">
             <gradient android:startX="665" android:startY="332" android:endX="900" android:endY="605" android:tileMode="clamp">
                 <item android:offset="0" android:color="#99566C"/>
@@ -19,7 +19,7 @@
             </gradient>
         </aapt:attr>
     </path>
-    <path android:pathData="M660 440 C732 455 783 513 790 582 C794 599 782 614 765 614 C751 615 740 604 738 588 C732 540 697 505 651 491 C635 486 630 475 633 461 C636 447 646 437 660 440 Z">
+    <path android:pathData="@string/line_path_inner_wave">
         <aapt:attr name="android:fillColor">
             <gradient android:startX="633" android:startY="440" android:endX="790" android:endY="615" android:tileMode="clamp">
                 <item android:offset="0" android:color="#774575"/>

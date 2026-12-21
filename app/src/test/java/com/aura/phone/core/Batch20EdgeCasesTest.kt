@@ -33,7 +33,7 @@ class Batch20EdgeCasesTest {
         every { powerManager.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK) } returns isLevelSupported
         every { powerManager.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, any()) } returns wakeLock
         every { wakeLock.isHeld } answers { held }
-        every { wakeLock.acquire() } answers { held = true }
+        every { wakeLock.acquire(30 * 60_000L) } answers { held = true }
         every { wakeLock.release() } answers { held = false }
         every { wakeLock.release(any()) } answers { held = false }
 
@@ -169,7 +169,7 @@ class Batch20EdgeCasesTest {
 
         ctrl.onCallStateOrRouteChanged(isCallActive = true, route = AudioRoute.EARPIECE)
 
-        verify(exactly = 1) { wakeLock.acquire() }
+        verify(exactly = 1) { wakeLock.acquire(30 * 60_000L) }
         assertTrue(ctrl.isHeld)
     }
 
@@ -243,7 +243,7 @@ class Batch20EdgeCasesTest {
         // Multiple acquires should only acquire once since it is already held
         ctrl.acquire()
         ctrl.acquire()
-        verify(exactly = 1) { wakeLock.acquire() }
+        verify(exactly = 1) { wakeLock.acquire(30 * 60_000L) }
     }
 
     // EC-494: Idempotent release() calls when wake lock is not held do not throw
@@ -282,7 +282,7 @@ class Batch20EdgeCasesTest {
         )
         ctrl.onCallStateOrRouteChanged(isCallActive = isCallInProgress, route = AudioRoute.EARPIECE)
 
-        verify(exactly = 1) { wakeLock.acquire() }
+        verify(exactly = 1) { wakeLock.acquire(30 * 60_000L) }
         assertTrue(ctrl.isHeld)
     }
 
@@ -299,7 +299,7 @@ class Batch20EdgeCasesTest {
         )
         ctrl.onCallStateOrRouteChanged(isCallActive = isCallInProgress, route = AudioRoute.EARPIECE)
 
-        verify(exactly = 0) { wakeLock.acquire() }
+        verify(exactly = 0) { wakeLock.acquire(30 * 60_000L) }
         assertFalse(ctrl.isHeld)
     }
 
@@ -316,7 +316,7 @@ class Batch20EdgeCasesTest {
         )
         ctrl.onCallStateOrRouteChanged(isCallActive = isCallInProgress, route = AudioRoute.EARPIECE)
 
-        verify(exactly = 1) { wakeLock.acquire() }
+        verify(exactly = 1) { wakeLock.acquire(30 * 60_000L) }
         assertTrue(ctrl.isHeld)
     }
 
@@ -328,7 +328,7 @@ class Batch20EdgeCasesTest {
         ctrl.onCallStateOrRouteChanged(isCallActive = false, route = AudioRoute.EARPIECE)
         ctrl.onCallStateOrRouteChanged(isCallActive = false, route = AudioRoute.SPEAKER)
 
-        verify(exactly = 0) { wakeLock.acquire() }
+        verify(exactly = 0) { wakeLock.acquire(30 * 60_000L) }
         assertFalse(ctrl.isHeld)
     }
 
@@ -357,7 +357,7 @@ class Batch20EdgeCasesTest {
         ctrl.onCallStateOrRouteChanged(isCallActive = false, route = AudioRoute.EARPIECE)
         assertFalse(ctrl.isHeld)
 
-        verify(exactly = 2) { wakeLock.acquire() }
+        verify(exactly = 2) { wakeLock.acquire(30 * 60_000L) }
         verify(atLeast = 2) { wakeLock.release(ProximityController.WAIT_FOR_NO_PROXIMITY_FLAG) }
     }
 }

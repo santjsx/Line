@@ -1,5 +1,6 @@
 package com.aura.phone.core.reminders
 
+import androidx.core.content.edit
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -136,32 +137,11 @@ class LocalReminderRepository(
         val pendingIntent = createAlarmPendingIntent(reminder) ?: return
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (alarmManager.canScheduleExactAlarms()) {
-                    alarmManager.setExactAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        reminder.scheduledTimeMillis,
-                        pendingIntent
-                    )
-                } else {
-                    alarmManager.setAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        reminder.scheduledTimeMillis,
-                        pendingIntent
-                    )
-                }
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    reminder.scheduledTimeMillis,
-                    pendingIntent
-                )
+            val time = reminder.scheduledTimeMillis
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pendingIntent)
             } else {
-                alarmManager.set(
-                    AlarmManager.RTC_WAKEUP,
-                    reminder.scheduledTimeMillis,
-                    pendingIntent
-                )
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pendingIntent)
             }
             Log.i(TAG, "Scheduled reminder alarm for ${com.aura.phone.core.telecom.PhoneNumberSanitizer.redactForLog(reminder.number)} at ${reminder.scheduledTimeMillis}")
         } catch (e: SecurityException) {
@@ -256,6 +236,6 @@ class LocalReminderRepository(
             }
             array.put(obj)
         }
-        prefs.edit().putString(KEY_REMINDERS_JSON, array.toString()).apply()
+        prefs.edit { putString(KEY_REMINDERS_JSON, array.toString()) }
     }
 }

@@ -1050,7 +1050,7 @@ fun ViceTopSegmentedPill(
     val palette = LocalAuraPalette.current
     val reducedMotion = LocalReducedMotion.current
     val capsule = remember(options.size) { SlidingCapsule() }
-    val indicator = capsule.indicator(selectedIndex, palette.interactiveSurface)
+    val indicator = with(capsule) { Modifier.indicator(selectedIndex, palette.interactiveSurface) }
     val inset = Modifier.padding(3.dp)
     Row(
         modifier = modifier
@@ -1073,7 +1073,7 @@ fun ViceTopSegmentedPill(
             Box(
                 modifier = Modifier
                     .heightIn(min = 32.dp)
-                    .then(capsule.tab(idx))
+                    .then(with(capsule) { Modifier.tab(idx) })
                     .semantics { selected = isSelected }
                     .tactilePressScale(interaction, reducedMotion, pressedScale = 0.96f)
                     .clickable(interactionSource = interaction, indication = null, role = Role.Tab) {
@@ -1104,8 +1104,8 @@ fun ViceTopSegmentedPill(
 fun ViceInlineSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
-    placeholder: String = "Search",
     modifier: Modifier = Modifier,
+    placeholder: String = "Search",
     onVoiceClick: (() -> Unit)? = null,
     readOnlyOnClick: (() -> Unit)? = null
 ) {
@@ -1205,17 +1205,17 @@ fun ViceInlineSearchBar(
 internal class SlidingCapsule {
     private val bounds = mutableStateMapOf<Int, Rect>()
 
-    fun tab(index: Int) = Modifier.onPlaced { bounds[index] = it.boundsInParent() }
+    fun Modifier.tab(index: Int) = onPlaced { bounds[index] = it.boundsInParent() }
 
     @Composable
-    fun indicator(index: Int, color: Color): Modifier {
+    fun Modifier.indicator(index: Int, color: Color): Modifier {
         val reducedMotion = LocalReducedMotion.current
         val position by animateFloatAsState(
             targetValue = index.toFloat(),
             animationSpec = tween(if (reducedMotion) 0 else 240),
             label = "Selected tab"
         )
-        return Modifier.drawBehind {
+        return drawBehind {
             if (index < 0) return@drawBehind
             val progress = position
             val left = progress.toInt()

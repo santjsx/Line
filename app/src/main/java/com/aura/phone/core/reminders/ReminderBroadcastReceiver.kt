@@ -7,7 +7,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.aura.phone.AuraApplication
 import com.aura.phone.R
@@ -162,18 +161,16 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
     }
 
     private fun createChannelIfNeeded(context: Context, manager: NotificationManager) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_REMINDERS_ID,
-                "Call Reminders",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Notifications for scheduled call callbacks and follow-ups"
-                enableLights(true)
-                lightColor = Color.CYAN
-                enableVibration(true)
-            }
-            manager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_REMINDERS_ID,
+            "Call Reminders",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Notifications for scheduled call callbacks and follow-ups"
+            enableLights(true)
+            lightColor = Color.CYAN
+            enableVibration(true)
         }
+        manager.createNotificationChannel(channel)
     }
 }

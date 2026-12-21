@@ -1,5 +1,6 @@
 package com.aura.phone.core.telecom
 
+import androidx.core.content.edit
 import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
@@ -98,11 +99,11 @@ class RingtoneVolumeManager(
         if (current < 0 || max <= 0 || current >= max) return
 
         // Persist prior state before changing volume so crash/recreation can still restore
-        prefs.edit()
-            .putBoolean(KEY_BOOSTED, true)
-            .putInt(KEY_PREV_VOLUME, current)
-            .putInt(KEY_APPLIED_MAX_VOLUME, max)
-            .apply()
+        prefs.edit {
+            putBoolean(KEY_BOOSTED, true)
+            putInt(KEY_PREV_VOLUME, current)
+            putInt(KEY_APPLIED_MAX_VOLUME, max)
+        }
 
         if (!audioGateway.setRingVolume(max)) {
             clearBoostState()
@@ -128,10 +129,10 @@ class RingtoneVolumeManager(
     }
 
     private fun clearBoostState() {
-        prefs.edit()
-            .putBoolean(KEY_BOOSTED, false)
-            .remove(KEY_PREV_VOLUME)
-            .remove(KEY_APPLIED_MAX_VOLUME)
-            .apply()
+        prefs.edit {
+            putBoolean(KEY_BOOSTED, false)
+            remove(KEY_PREV_VOLUME)
+            remove(KEY_APPLIED_MAX_VOLUME)
+        }
     }
 }

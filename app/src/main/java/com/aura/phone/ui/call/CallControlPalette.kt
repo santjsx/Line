@@ -1,6 +1,5 @@
 package com.aura.phone.ui.call
 
-import com.aura.phone.core.designsystem.theme.Oled
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.animation.animateColorAsState
@@ -88,7 +87,7 @@ data class CallControlPalette(
             isLightPanel = false
         )
 
-        val OledDefault = with(Oled.palette) {
+        fun oled(palette: com.aura.phone.core.designsystem.theme.AuraPalette) = with(palette) {
             Default.copy(
                 panelBg = deepSurface, chipBg = primarySurface, chipSelectedBg = interactiveSurface,
                 chipDisabledBg = background, inkPrimary = primaryText, inkSecondary = secondaryText,

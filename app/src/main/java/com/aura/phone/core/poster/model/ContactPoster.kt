@@ -1,5 +1,6 @@
 package com.aura.phone.core.poster.model
 
+import androidx.core.graphics.toColorInt
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +51,7 @@ fun safeParseHexColor(hex: String?, fallback: Color): Color {
     if (!hexDigits.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return fallback
 
     return try {
-        val parsed = android.graphics.Color.parseColor(formatted)
+        val parsed = formatted.toColorInt()
         if (parsed == 0 && formatted != "#00000000" && formatted != "#000000") {
             // Support JVM unit test environments where parseColor stub returns 0
             val intVal = hexDigits.toLong(16).toInt()

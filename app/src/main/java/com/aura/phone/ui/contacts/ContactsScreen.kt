@@ -1,5 +1,6 @@
 package com.aura.phone.ui.contacts
 
+import androidx.core.net.toUri
 import com.aura.phone.core.designsystem.theme.accentStyle
 import android.content.ContentUris
 import android.content.Intent
@@ -994,7 +995,7 @@ fun ContactsScreen(
                             putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
                             putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Ringtone for ${contact.displayName}")
                             if (!existing.isNullOrBlank()) {
-                                putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(existing))
+                                putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing.toUri())
                             }
                         }
                         runCatching { contactRingtoneLauncher.launch(pickerIntent) }
@@ -1805,8 +1806,8 @@ private fun FavoritePickerSheet(
 @Composable
 fun ContactListItem(
     contact: ContactItem,
-    useDotMatrixAvatars: Boolean = true,
     modifier: Modifier = Modifier,
+    useDotMatrixAvatars: Boolean = true,
     showContactPhotos: Boolean = true
 ) {
     val palette = LocalAuraPalette.current

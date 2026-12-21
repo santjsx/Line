@@ -1,5 +1,6 @@
 package com.aura.phone.core.notification
 
+import androidx.core.graphics.toColorInt
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -10,7 +11,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -99,11 +99,7 @@ class FloatingCallBubbleService : Service() {
                 }
                 runCatching {
                     isRunning = true
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        context.startForegroundService(intent)
-                    } else {
-                        context.startService(intent)
-                    }
+                    context.startForegroundService(intent)
                 }.onFailure {
                     isRunning = false
                     Log.w(TAG, "Unable to start FloatingCallBubbleService", it)
@@ -113,11 +109,7 @@ class FloatingCallBubbleService : Service() {
                     action = ACTION_STOP
                 }
                 runCatching {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        context.startForegroundService(stopIntent)
-                    } else {
-                        context.startService(stopIntent)
-                    }
+                    context.startForegroundService(stopIntent)
                 }.onFailure {
                     Log.w(TAG, "Unable to send ACTION_STOP to FloatingCallBubbleService", it)
                 }
@@ -203,7 +195,7 @@ class FloatingCallBubbleService : Service() {
 
     private fun ensureForeground() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
+        if (nm != null) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Floating call bubble",
@@ -223,12 +215,7 @@ class FloatingCallBubbleService : Service() {
             returnIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
+        val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_call)
             .setContentTitle(getString(R.string.app_name))
             .setContentText("Tap to return to ongoing call")
@@ -237,11 +224,7 @@ class FloatingCallBubbleService : Service() {
             .build()
 
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
         }
     }
 
@@ -259,12 +242,7 @@ class FloatingCallBubbleService : Service() {
         val params = WindowManager.LayoutParams(
             sizePx,
             sizePx,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            } else {
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_PHONE
-            },
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -277,12 +255,12 @@ class FloatingCallBubbleService : Service() {
 
         val button = ImageButton(this).apply {
             setImageResource(R.drawable.ic_notification_call)
-            setColorFilter(Color.parseColor("#F8EFF6"))
+            setColorFilter("#F8EFF6".toColorInt())
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             val bg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#2C2231"))
-                setStroke(dp(1), Color.parseColor("#22FFFFFF"))
+                setColor("#2C2231".toColorInt())
+                setStroke(dp(1), "#22FFFFFF".toColorInt())
             }
             background = bg
             elevation = dp(6).toFloat()
@@ -434,12 +412,7 @@ class FloatingCallBubbleService : Service() {
 
     private fun stopGracefully() {
         isRunning = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
-        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 

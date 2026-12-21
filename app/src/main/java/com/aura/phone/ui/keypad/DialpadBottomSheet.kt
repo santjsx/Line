@@ -142,6 +142,7 @@ fun DialpadBottomSheetOverlay(
     dialedNumber: String,
     onDialedNumberChange: (String) -> Unit,
     simAccounts: List<SimAccount>,
+    modifier: Modifier = Modifier,
     defaultSimId: String? = null,
     t9SearchEngine: T9SearchEngine?,
     speedDialSlots: Map<Char, SpeedDialSlot> = emptyMap(),
@@ -154,8 +155,7 @@ fun DialpadBottomSheetOverlay(
     onSetDefaultSim: (simId: String?) -> Unit = {},
     onSecretCodeDetected: ((String) -> Unit)? = null,
     onAddContact: ((String) -> Unit)? = null,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    onDismiss: () -> Unit
 ) {
     val palette = LocalAuraPalette.current
     val reducedMotion = LocalReducedMotion.current
@@ -920,10 +920,10 @@ fun DialpadBottomSheetOverlay(
 private fun SunsetTypeDialpadKey(
     key: KeypadKey,
     speedDialHint: String?,
+    modifier: Modifier = Modifier,
     hideLetters: Boolean = false,
     onTap: () -> Unit,
-    onLongPress: () -> Unit,
-    modifier: Modifier = Modifier
+    onLongPress: () -> Unit
 ) {
     val palette = LocalAuraPalette.current
     val reducedMotion = LocalReducedMotion.current

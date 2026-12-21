@@ -3,11 +3,13 @@ package com.aura.phone.core.designsystem
 import android.content.Context
 import android.content.SharedPreferences
 import com.aura.phone.core.designsystem.theme.AmoledDarkPalette
+import com.aura.phone.core.designsystem.theme.palette
 import com.aura.phone.core.designsystem.theme.ThemeMode
 import com.aura.phone.core.designsystem.theme.ViceCitySignaturePalette
 import com.aura.phone.core.designsystem.theme.ViceColors
 import com.aura.phone.core.poster.model.PosterPresets
 import com.aura.phone.core.settings.CallScreenThemeId
+import com.aura.phone.core.settings.AppIconShape
 import com.aura.phone.core.settings.LocalSettingsRepository
 import io.mockk.every
 import io.mockk.mockk
@@ -22,8 +24,12 @@ import org.junit.Test
 class ViceCityThemeTest {
 
     @Test
-    fun `two theme choices preserve Vice City plum hierarchy and distinct semantic colors`() {
-        assertEquals(listOf(ThemeMode.VICE_CITY, ThemeMode.OLED_GRADIENT), ThemeMode.entries)
+    fun `theme choices preserve Vice City plum hierarchy and distinct semantic colors`() {
+        assertEquals(listOf(
+            ThemeMode.VICE_CITY, ThemeMode.OLED_GRADIENT, ThemeMode.ARCTIC_GLOW,
+            ThemeMode.CHERRY_MIST, ThemeMode.SUNSET_CORE, ThemeMode.VIOLET_HAZE,
+            ThemeMode.MIDNIGHT_SHIFT
+        ), ThemeMode.entries)
         assertEquals(listOf(CallScreenThemeId.VICE_CITY), CallScreenThemeId.entries)
         assertEquals(1, PosterPresets.ALL_PRESETS.size)
 
@@ -101,12 +107,23 @@ class ViceCityThemeTest {
         assertFalse(migrated.dialpadTones)
         assertTrue(migrated.hapticFeedback)
         assertFalse(migrated.showPostCallScreen)
+        assertEquals(AppIconShape.SYSTEM_DEFAULT, repo.currentIconShape)
+        for (shape in AppIconShape.entries) {
+            repo.setIconShape(shape)
+            assertEquals(shape, LocalSettingsRepository(context, prefs).currentIconShape)
+        }
         repo.setThemeMode(ThemeMode.OLED_GRADIENT)
+        assertEquals(AppIconShape.ROUNDED_HEXAGON, LocalSettingsRepository(context, prefs).currentIconShape)
         assertEquals(ThemeMode.OLED_GRADIENT, repo.currentTheme)
         val restored = LocalSettingsRepository(context, prefs)
         assertEquals(ThemeMode.OLED_GRADIENT, restored.settings.first().themeMode)
         restored.updateSettings(restored.settings.first().copy(reducedMotion = true))
         assertEquals(ThemeMode.OLED_GRADIENT, LocalSettingsRepository(context, prefs).currentTheme)
+        for (mode in ThemeMode.entries.filter { it.isOled }) {
+            restored.setThemeMode(mode)
+            assertEquals(mode, LocalSettingsRepository(context, prefs).currentTheme)
+            assertEquals(androidx.compose.ui.graphics.Color.Black, mode.palette.background)
+        }
         restored.setThemeMode(ThemeMode.VICE_CITY)
         assertEquals(ThemeMode.VICE_CITY, LocalSettingsRepository(context, prefs).currentTheme)
     }

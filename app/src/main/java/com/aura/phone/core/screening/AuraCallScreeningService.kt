@@ -54,11 +54,7 @@ class AuraCallScreeningService : CallScreeningService() {
             }
 
             // Direction guard: outgoing calls must never be blocked by incoming screening
-            val isOutgoing = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                callDetails.callDirection == Call.Details.DIRECTION_OUTGOING
-            } else {
-                false
-            }
+            val isOutgoing = callDetails.callDirection == Call.Details.DIRECTION_OUTGOING
             if (isOutgoing) {
                 respondOnce(CallResponse.Builder().setDisallowCall(false).build())
                 return
@@ -66,11 +62,7 @@ class AuraCallScreeningService : CallScreeningService() {
 
             val rawNumber = callDetails.handle?.schemeSpecificPart
 
-            val isEmergency = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                callDetails.hasProperty(Call.Details.PROPERTY_EMERGENCY_CALLBACK_MODE)
-            } else {
-                false
-            }
+            val isEmergency = callDetails.hasProperty(Call.Details.PROPERTY_EMERGENCY_CALLBACK_MODE)
 
             val verificationStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 when (callDetails.callerNumberVerificationStatus) {
@@ -91,7 +83,7 @@ class AuraCallScreeningService : CallScreeningService() {
                     isEmergency = isEmergency,
                     isOutgoing = false,
                     verificationStatus = verificationStatus,
-                    supportsSilence = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
+                    supportsSilence = true,
                     supportsReject = true
                 )
 
@@ -158,17 +150,13 @@ class AuraCallScreeningService : CallScreeningService() {
                 }
                 ScreeningAction.SILENCE -> {
                     setDisallowCall(false)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        setSilenceCall(true)
-                    }
+                    setSilenceCall(true)
                     setSkipNotification(true)
                     setSkipCallLog(false)
                 }
                 ScreeningAction.ALLOW -> {
                     setDisallowCall(false)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        setSilenceCall(false)
-                    }
+                    setSilenceCall(false)
                     setSkipNotification(false)
                 }
             }

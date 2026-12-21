@@ -1,7 +1,10 @@
 package com.aura.phone.ui.spam
 
+import com.aura.phone.ui.navigation.predictiveBack
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 import com.aura.phone.core.designsystem.theme.accentStyle
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -51,13 +54,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
 import com.aura.phone.R
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -153,7 +154,7 @@ fun SpamShieldScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val predictiveBackMod = com.aura.phone.ui.navigation.rememberPredictiveBackModifier(enabled = true) {
+    val predictiveBackMod = Modifier.predictiveBack(enabled = true) {
         when {
             showAddBlockedDialog -> showAddBlockedDialog = false
             showAddTrustedDialog -> showAddTrustedDialog = false
@@ -447,7 +448,7 @@ private fun SpamMainSettingsPage(
 ) {
     val palette = LocalAuraPalette.current
     val statusSummary = when {
-        !isScreeningRoleHeld && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+        !isScreeningRoleHeld ->
             "Call-screening permission required"
         !settings.enabled ->
             "Protection paused"
@@ -457,7 +458,7 @@ private fun SpamMainSettingsPage(
             "Local protection active"
     }
     val statusSubtext = when {
-        !isScreeningRoleHeld && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+        !isScreeningRoleHeld ->
             "Grant the Call Screening role to enable native pre-ring filtering"
         !settings.enabled ->
             "Turn on protection to screen incoming calls"
@@ -550,7 +551,7 @@ private fun SpamMainSettingsPage(
                     )
                 }
 
-                if (!isScreeningRoleHeld && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                if (!isScreeningRoleHeld) {
                     Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier

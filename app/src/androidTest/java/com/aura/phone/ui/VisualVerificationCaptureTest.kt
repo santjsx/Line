@@ -258,6 +258,52 @@ open class VisualVerificationCaptureTest {
         }
     }
 
+    @androidx.compose.runtime.Composable
+    private fun SampleRecents() {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            RecentsScreen(
+                callLogRepository = fakeCallLogRepo,
+                contacts = sampleContacts,
+                simAccounts = listOf(SimAccount("sim1", "SIM 1", 0), SimAccount("sim2", "SIM 2", 1)),
+                onCallClick = {}
+            )
+            FloatingDialerNavigation(
+                selectedDestination = MainDestination.RECENTS,
+                onSelectDestination = {},
+                onOpenDialpad = {},
+                onOpenSearch = {},
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+    }
+
+    @Test
+    fun selectEveryThemeFromRecents() {
+        var active by androidx.compose.runtime.mutableStateOf(theme)
+        var choosing by androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            AuraTheme(themeMode = active, reducedMotion = true) {
+                SampleRecents()
+                if (choosing) {
+                    com.aura.phone.ui.settings.ThemeDialog(active, { choosing = false }) {
+                        active = it
+                        choosing = false
+                    }
+                }
+            }
+        }
+        ThemeMode.entries.forEachIndexed { i, mode ->
+            compose.runOnIdle { choosing = true }
+            if (i == 0) saveCapture("theme_picker", useUiAutomation = true)
+            compose.onNodeWithText(mode.label).performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(mode, active)
+                assertEquals(false, choosing)
+            }
+            saveCapture("theme_${mode.name.lowercase()}", waitForPresentation = true)
+        }
+    }
+
     @Test fun verifyBackupJsonRoundtripAndCaptureScreens() {
         val prefsName = "capture_test_${UUID.randomUUID()}"
         val isolated = object : ContextWrapper(ctx) {
@@ -296,21 +342,7 @@ open class VisualVerificationCaptureTest {
         compose.setContent {
             AuraTheme(themeMode = theme, reducedMotion = true) {
                 when (step) {
-                    0 -> Box(Modifier.fillMaxSize().background(Color.Black)) {
-                        RecentsScreen(
-                            callLogRepository = fakeCallLogRepo,
-                            contacts = sampleContacts,
-                            simAccounts = listOf(SimAccount("sim1", "SIM 1", 0), SimAccount("sim2", "SIM 2", 1)),
-                            onCallClick = {}
-                        )
-                        FloatingDialerNavigation(
-                            selectedDestination = MainDestination.RECENTS,
-                            onSelectDestination = {},
-                            onOpenDialpad = {},
-                            onOpenSearch = {},
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                        )
-                    }
+                    0 -> SampleRecents()
                     1 -> Box(Modifier.fillMaxSize().background(Color.Black)) {
                         RecentsScreen(callLogRepository = fakeCallLogRepo, contacts = sampleContacts, onCallClick = {})
                         DialpadBottomSheetOverlay(

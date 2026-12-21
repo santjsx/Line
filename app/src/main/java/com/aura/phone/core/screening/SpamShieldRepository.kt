@@ -3,7 +3,6 @@ package com.aura.phone.core.screening
 import android.content.ContentValues
 import android.content.Context
 import android.content.SharedPreferences
-import android.os.Build
 import android.provider.BlockedNumberContract
 import android.util.Log
 import com.aura.phone.core.screening.model.BlockedNumberItem
@@ -158,9 +157,7 @@ class LocalSpamShieldRepository(
 
         // Synchronize with system BlockedNumberContract if supported
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
-                BlockedNumberContract.canCurrentUserBlockNumbers(context)
-            ) {
+            if (BlockedNumberContract.canCurrentUserBlockNumbers(context)) {
                 val values = ContentValues().apply {
                     put(BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, cleanNumber)
                 }
@@ -188,9 +185,7 @@ class LocalSpamShieldRepository(
         }
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
-                BlockedNumberContract.canCurrentUserBlockNumbers(context)
-            ) {
+            if (BlockedNumberContract.canCurrentUserBlockNumbers(context)) {
                 context.contentResolver.delete(
                     BlockedNumberContract.BlockedNumbers.CONTENT_URI,
                     "${BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER} = ?",
@@ -215,11 +210,7 @@ class LocalSpamShieldRepository(
         if (localMatch) return true
 
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                BlockedNumberContract.isBlocked(context, clean)
-            } else {
-                false
-            }
+            BlockedNumberContract.isBlocked(context, clean)
         } catch (_: Exception) {
             false
         }

@@ -1,5 +1,6 @@
 package com.aura.phone.core.telecom
 
+import androidx.core.content.edit
 import android.content.SharedPreferences
 import com.aura.phone.core.model.CallSessionState
 import com.aura.phone.core.model.CallSnapshot
@@ -438,7 +439,7 @@ class CallPresentationCoordinator(
 
     private fun saveMinimizedCallsLocked() {
         val keys = minimizedIds.mapNotNullTo(mutableSetOf()) { recoveryKeys[it] }
-        presentationPreferences?.edit()?.putStringSet("minimized", keys)?.apply()
+        presentationPreferences?.edit { putStringSet("minimized", keys) }
     }
 
     private fun validateIntentLocked(session: CallSessionState, callId: String?): IntentValidationResult {

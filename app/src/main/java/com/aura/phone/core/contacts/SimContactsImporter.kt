@@ -1,9 +1,9 @@
 package com.aura.phone.core.contacts
 
+import androidx.core.net.toUri
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.aura.phone.core.screening.PhoneNumberNormalizer
@@ -29,9 +29,9 @@ data class SimImportResult(
 object SimContactsImporter {
     private const val TAG = "SimContactsImporter"
     private val SIM_URIS = listOf(
-        Uri.parse("content://icc/adn"),
-        Uri.parse("content://icc/adn/subId/0"),
-        Uri.parse("content://icc/adn/subId/1")
+        "content://icc/adn".toUri(),
+        "content://icc/adn/subId/0".toUri(),
+        "content://icc/adn/subId/1".toUri()
     )
 
     suspend fun readSimContacts(context: Context): Result<List<SimContactEntry>> = withContext(Dispatchers.IO) {

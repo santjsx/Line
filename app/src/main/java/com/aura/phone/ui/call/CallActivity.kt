@@ -1,12 +1,13 @@
 package com.aura.phone.ui.call
 
-import com.aura.phone.core.designsystem.theme.ThemeMode
+import androidx.core.net.toUri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.ContactsContract
@@ -26,12 +27,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.view.WindowCompat
@@ -41,7 +40,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aura.phone.AuraApplication
 import com.aura.phone.R
-import com.aura.phone.core.contacts.ContactResolutionState
 import com.aura.phone.core.designsystem.components.SimSelectionDialog
 import com.aura.phone.core.designsystem.components.prewarmPosterImage
 import com.aura.phone.core.designsystem.theme.LocalAuraPalette
@@ -84,7 +82,7 @@ class CallActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (app.settingsRepository.currentTheme == ThemeMode.OLED_GRADIENT) {
+        if (app.settingsRepository.currentTheme.isOled) {
             window.setBackgroundDrawableResource(android.R.color.black)
         }
         (app.presentationSurfaceAdapter as? AndroidPresentationSurfaceAdapter)?.attachCallActivity(this)
@@ -562,17 +560,9 @@ class CallActivity : ComponentActivity() {
             ?: intent?.getStringExtra(EXTRA_CALL_ID)
 
     private fun applyCallWindowFlags(keepScreenOn: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
-            window.addFlags(WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            )
-        }
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
+        window.addFlags(WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON)
         if (keepScreenOn) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
@@ -662,7 +652,7 @@ internal fun openContactOrInsert(
 ) {
     if (isSavedContact) {
         val targetUri = when {
-            !lookupUri.isNullOrBlank() -> runCatching { Uri.parse(lookupUri) }.getOrNull()
+            !lookupUri.isNullOrBlank() -> runCatching { lookupUri.toUri() }.getOrNull()
             !lookupKey.isNullOrBlank() -> ContactsContract.Contacts.CONTENT_LOOKUP_URI.buildUpon().appendPath(lookupKey).build()
             else -> null
         }

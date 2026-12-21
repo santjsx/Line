@@ -187,6 +187,7 @@ private fun resolveNextSpeakerToggleRoute(
 @Composable
 fun UnifiedCallScreen(
     call: CallSnapshot,
+    modifier: Modifier = Modifier,
     themeId: CallScreenThemeId = CallScreenThemeId.VICE_CITY,
     customConfig: CustomCallThemeConfig = CustomCallThemeConfig(),
     poster: ContactPoster? = null,
@@ -241,8 +242,7 @@ fun UnifiedCallScreen(
     onDismissError: () -> Unit = {},
     onClosePostCall: () -> Unit = {},
     onPostCallInteraction: () -> Unit = {},
-    onPosterRenderFailed: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onPosterRenderFailed: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
     var panelMode by remember(call.id) { mutableStateOf(CallPanelMode.COLLAPSED) }
@@ -362,7 +362,7 @@ fun UnifiedCallScreen(
         effectiveTargetPalette == CallControlPalette.Default
     val callPalette = key(call.id, oledDefault) {
         rememberAnimatedCallControlPalette(
-            target = if (oledDefault) CallControlPalette.OledDefault else effectiveTargetPalette,
+            target = if (oledDefault) CallControlPalette.oled(LocalAuraPalette.current) else effectiveTargetPalette,
             reducedMotion = reducedMotion
         )
     }
@@ -1361,10 +1361,10 @@ private fun IncomingUtilityActionItem(
     @DrawableRes iconRes: Int,
     label: String,
     ink: Color,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     tag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
     Column(
         modifier = modifier
@@ -2043,6 +2043,7 @@ internal fun CallCircleGlyph(
 @Composable
 private fun CallControlCircleButton(
     label: String,
+    modifier: Modifier = Modifier,
     glyphKind: CallCircleGlyphKind? = null,
     @DrawableRes iconRes: Int? = null,
     buttonSize: Dp,
@@ -2054,7 +2055,6 @@ private fun CallControlCircleButton(
     palette: CallControlPalette,
     reducedMotion: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
     isDestructiveEnd: Boolean = false,
     overrideFillColor: Color? = null,
     destructiveTint: Color? = null,
@@ -2374,8 +2374,8 @@ private fun CallPrimaryRow2(
 
 @Composable
 internal fun CallPreviewControlGrid(
-    palette: CallControlPalette = CallControlPalette.Default,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    palette: CallControlPalette = CallControlPalette.Default
 ) {
     CallPrimaryGridMetricsBox(
         modifier = modifier

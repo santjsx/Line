@@ -1,5 +1,6 @@
 package com.aura.phone.core.contacts
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -108,7 +109,7 @@ internal object ContactChannelResolver {
             if (channel.packageName.startsWith("com.whatsapp")) {
                 val digits = cleanNum.filter { it.isDigit() }
                 if (digits.isNotEmpty()) {
-                    val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits")).apply {
+                    val waIntent = Intent(Intent.ACTION_VIEW, "https://wa.me/$digits".toUri()).apply {
                         setPackage(channel.packageName)
                     }
                     if (runCatching { context.startActivity(waIntent); true }.getOrDefault(false)) {

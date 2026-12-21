@@ -132,7 +132,7 @@ class IdentityLockProximitySimIslandTest {
 
         var held = false
         every { wakeLock.isHeld } answers { held }
-        every { wakeLock.acquire() } answers { held = true }
+        every { wakeLock.acquire(30 * 60_000L) } answers { held = true }
         every { wakeLock.release() } answers { held = false }
         every { wakeLock.release(any()) } answers { held = false }
 

@@ -1,7 +1,6 @@
 package com.aura.phone.ui
 
 import com.aura.phone.core.designsystem.theme.accentStyle
-import com.aura.phone.core.designsystem.theme.ThemeMode
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -261,7 +260,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (settingsRepository.currentTheme == ThemeMode.OLED_GRADIENT) {
+        val startupTheme = settingsRepository.currentTheme
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            val background = if (startupTheme.isOled) android.R.color.black else R.color.aura_canvas
+            val mark = requireNotNull(getDrawable(startupTheme.launchAppearance.mark))
+            window.setBackgroundDrawable(android.graphics.drawable.LayerDrawable(
+                arrayOf(requireNotNull(getDrawable(background)), mark)
+            ).apply { setLayerGravity(1, android.view.Gravity.CENTER) })
+        } else if (startupTheme.isOled) {
             window.setBackgroundDrawableResource(android.R.color.black)
         }
         (application as AuraApplication).warmDialerCaches()
@@ -294,8 +300,12 @@ class MainActivity : ComponentActivity() {
                     .onEach { if (startupLastUsedTab == null) startupLastUsedTab = it.lastUsedTab }
                     .map { it.copy(lastUsedTab = "") }
                     .distinctUntilChanged()
-            }.collectAsState(initial = AppSettings(themeMode = settingsRepository.currentTheme))
+            }.collectAsState(initial = AppSettings(themeMode = settingsRepository.currentTheme, iconShape = settingsRepository.currentIconShape))
 
+            // Observe the saved setting so imports and upgrades follow the same path as the picker.
+            LaunchedEffect(appSettings.themeMode, appSettings.iconShape) {
+                applyLaunchAppearance(appSettings.themeMode, appSettings.iconShape)
+            }
             AuraTheme(
                 themeMode = appSettings.themeMode,
                 reducedMotion = appSettings.reducedMotion
@@ -424,7 +434,7 @@ class MainActivity : ComponentActivity() {
                 var reopenDialpadAfterAddFlow by rememberSaveable { mutableStateOf(false) }
                 var editorAppendedPhoneIndex by rememberSaveable { mutableStateOf<Int?>(null) }
                 var editorIsReadOnly by rememberSaveable { mutableStateOf(false) }
-                var editorAggregatedNumbers by rememberSaveable { mutableStateOf<ArrayList<String>>(ArrayList()) }
+                var editorAggregatedNumbers by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
                 var isSelectingExistingContact by remember { mutableStateOf(false) }
                 var clearDialpadOnEditorSave by rememberSaveable { mutableStateOf(false) }
                 var appliedStartupPrefs by rememberSaveable { mutableStateOf(false) }
@@ -437,7 +447,7 @@ class MainActivity : ComponentActivity() {
                 fun clearAddEditorMeta() {
                     editorAppendedPhoneIndex = null
                     editorIsReadOnly = false
-                    editorAggregatedNumbers = ArrayList()
+                    editorAggregatedNumbers = emptyList()
                 }
 
                 fun openAddNumberOptions(rawNumber: String, fromDialpadSheet: Boolean = false) {
@@ -502,6 +512,8 @@ class MainActivity : ComponentActivity() {
                     recentLogsForSearch,
                     contacts,
                     appSettings.showFrequentContactsShortcuts,
+                    appSettings.themeMode,
+                    appSettings.iconShape,
                     providerPermissions
                 ) {
                     val logsSnapshot = recentLogsForSearch
@@ -510,6 +522,8 @@ class MainActivity : ComponentActivity() {
                         com.aura.phone.core.contacts.FrequentContactsShortcutManager.syncShortcuts(
                             context = this@MainActivity,
                             enabled = appSettings.showFrequentContactsShortcuts,
+                            theme = appSettings.themeMode,
+                            shape = appSettings.iconShape,
                             records = flatRecords,
                             contacts = contacts
                         )
@@ -1290,7 +1304,7 @@ class MainActivity : ComponentActivity() {
                                             val nextPhones = basePhones + appendedPhone
                                             editorAppendedPhoneIndex = nextPhones.lastIndex
                                             editorIsReadOnly = loaded.isReadOnly
-                                            editorAggregatedNumbers = ArrayList(loaded.aggregatedPhoneNumbers)
+                                            editorAggregatedNumbers = loaded.aggregatedPhoneNumbers.toList()
                                             clearDialpadOnEditorSave = false
                                             showAddToExistingPicker = false
                                             addNumberTargetValue = null
@@ -1626,6 +1640,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
+        com.aura.phone.core.contacts.FrequentContactsShortcutManager.reportLaunch(this, intent)
         if (intent.action == Intent.ACTION_CALL_BUTTON) {
             val active = telecomController.sessionState.value.foregroundCall
             if (active != null && !active.state.isTerminated) {

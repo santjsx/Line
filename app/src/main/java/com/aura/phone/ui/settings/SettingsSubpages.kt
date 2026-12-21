@@ -1,5 +1,7 @@
 package com.aura.phone.ui.settings
 
+import androidx.core.net.toUri
+import com.aura.phone.ui.navigation.predictiveBack
 import com.aura.phone.core.designsystem.theme.accentStyle
 import android.content.Intent
 import android.net.Uri
@@ -12,7 +14,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,8 +61,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -133,7 +132,7 @@ internal fun SettingsSubpageHost(
     val palette = LocalAuraPalette.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val predictiveBackMod = com.aura.phone.ui.navigation.rememberPredictiveBackModifier(enabled = true, onBack = onNavigateBack)
+    val predictiveBackMod = Modifier.predictiveBack(enabled = true, onBack = onNavigateBack)
 
     val title = when (subpage) {
         SettingsSubpage.SPEED_DIAL -> "Speed dial"
@@ -838,7 +837,7 @@ internal fun SettingsSubpageHost(
                                 .background(palette.primarySurface)
                                 .border(0.75.dp, palette.subtleOutline, CircleShape)
                                 .clickable {
-                                    val email = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
+                                    val email = Intent(Intent.ACTION_SENDTO, "mailto:".toUri()).apply {
                                         putExtra(Intent.EXTRA_SUBJECT, feedbackSubject)
                                     }
                                     runCatching { context.startActivity(email) }
@@ -872,34 +871,9 @@ internal fun SettingsSubpageHost(
                                 .padding(top = 8.dp, bottom = 20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                            ) {
-                                Image(
-                                    painter = painterResource(R.drawable.line_icon_background),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            scaleX = 1.5f
-                                            scaleY = 1.5f
-                                        }
-                                )
-                                Image(
-                                    painter = painterResource(R.drawable.line_icon_foreground),
-                                    contentDescription = "$appName icon",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            scaleX = 1.5f
-                                            scaleY = 1.5f
-                                        }
-                                )
-                            }
+                            LauncherPreview(
+                                settings.themeMode, settings.iconShape, Modifier.size(64.dp), "$appName icon"
+                            )
                             Spacer(Modifier.height(14.dp))
                             Text(
                                 text = appName,

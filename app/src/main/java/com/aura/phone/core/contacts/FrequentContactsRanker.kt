@@ -1,5 +1,6 @@
 package com.aura.phone.core.contacts
 
+import androidx.core.net.toUri
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -10,7 +11,9 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.ContextCompat
-import com.aura.phone.R
+import com.aura.phone.core.designsystem.theme.ThemeMode
+import com.aura.phone.ui.launchIcon
+import com.aura.phone.core.settings.AppIconShape
 import com.aura.phone.core.model.CallRecord
 import com.aura.phone.core.model.ContactItem
 import com.aura.phone.ui.MainActivity
@@ -108,8 +111,21 @@ object FrequentContactsRanker {
 object FrequentContactsShortcutManager {
     private const val TAG = "AuraShortcuts"
 
+    private const val EXTRA_ID = "com.aura.phone.extra.SHORTCUT_ID"
+    private const val DIALPAD = "aura_shortcut_dialpad"
+    private const val FREQUENT = "aura_shortcut_freq_"
+
+    fun reportLaunch(context: Context, intent: Intent) {
+        val id = intent.getStringExtra(EXTRA_ID) ?: return
+        if (id != DIALPAD && (0..2).none { id == "$FREQUENT$it" }) return
+        runCatching { context.getSystemService(ShortcutManager::class.java)?.reportShortcutUsed(id) }
+            .onFailure { Log.w(TAG, "Failed to report shortcut usage", it) }
+    }
+
     fun syncShortcuts(
         context: Context,
+        theme: ThemeMode,
+        shape: AppIconShape,
         enabled: Boolean,
         records: List<CallRecord>,
         contacts: List<ContactItem>
@@ -120,12 +136,14 @@ object FrequentContactsShortcutManager {
             Manifest.permission.CALL_PHONE
         ) == PackageManager.PERMISSION_GRANTED
 
-        val dialpadShortcut = ShortcutInfo.Builder(context, "aura_shortcut_dialpad")
+        val icon = Icon.createWithResource(context, theme.launchIcon(shape))
+        val dialpadShortcut = ShortcutInfo.Builder(context, DIALPAD)
             .setShortLabel("Dialpad")
             .setLongLabel("Open Dialpad")
-            .setIcon(Icon.createWithResource(context, R.mipmap.line_launcher))
+            .setIcon(icon)
             .setIntent(
-                Intent(Intent.ACTION_DIAL, Uri.parse("tel:"), context, MainActivity::class.java).apply {
+                Intent(Intent.ACTION_DIAL, "tel:".toUri(), context, MainActivity::class.java).apply {
+                    putExtra(EXTRA_ID, DIALPAD)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 }
             )
@@ -137,14 +155,15 @@ object FrequentContactsShortcutManager {
             val ranked = FrequentContactsRanker.rankTopContacts(records, contacts, limit = 3)
             ranked.forEachIndexed { idx, item ->
                 val callIntent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", item.number, null)).apply {
+                    putExtra(EXTRA_ID, "$FREQUENT$idx")
                     setClass(context, MainActivity::class.java)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 }
                 shortcuts.add(
-                    ShortcutInfo.Builder(context, "aura_shortcut_freq_$idx")
+                    ShortcutInfo.Builder(context, "$FREQUENT$idx")
                         .setShortLabel(item.displayName.take(25))
                         .setLongLabel("Call ${item.displayName}")
-                        .setIcon(Icon.createWithResource(context, R.mipmap.line_launcher))
+                        .setIcon(icon)
                         .setIntent(callIntent)
                         .setRank(idx + 1)
                         .build()

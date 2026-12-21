@@ -2,12 +2,9 @@ package com.aura.phone.core.telecom
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.Telephony.Sms.Intents.SECRET_CODE_ACTION
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
@@ -89,17 +86,11 @@ object SpecialCodeDispatcher {
             return SpecialCodeDispatchResult.RequiresDefaultDialer
         }
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val tm = context.getSystemService(TelephonyManager::class.java)
-                if (tm == null) {
-                    SpecialCodeDispatchResult.Failed("Telephony service unavailable.")
-                } else {
-                    tm.sendDialerSpecialCode(secretCode)
-                    SpecialCodeDispatchResult.HandledImmediately
-                }
+            val tm = context.getSystemService(TelephonyManager::class.java)
+            if (tm == null) {
+                SpecialCodeDispatchResult.Failed("Telephony service unavailable.")
             } else {
-                val intent = Intent(SECRET_CODE_ACTION, Uri.parse("android_secret_code://$secretCode"))
-                context.sendBroadcast(intent)
+                tm.sendDialerSpecialCode(secretCode)
                 SpecialCodeDispatchResult.HandledImmediately
             }
         } catch (e: SecurityException) {
@@ -173,9 +164,6 @@ object SpecialCodeDispatcher {
         accountHandle: PhoneAccountHandle?,
         onUssdResponse: (title: String, message: String, isError: Boolean) -> Unit
     ): SpecialCodeDispatchResult {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            return SpecialCodeDispatchResult.Failed("USSD codes require Android 8.0 or newer.")
-        }
         val baseTm = context.getSystemService(TelephonyManager::class.java)
             ?: return SpecialCodeDispatchResult.Failed("Telephony service unavailable.")
         val targetedTm = if (accountHandle != null) {

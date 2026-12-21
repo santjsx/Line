@@ -108,11 +108,11 @@ import java.util.Locale
  */
 @Composable
 fun KeypadScreen(
+    modifier: Modifier = Modifier,
     initialNumber: String = "",
     simAccounts: List<SimAccount>,
     t9SearchEngine: T9SearchEngine? = null,
     onPlaceCall: (number: String, simAccount: SimAccount?) -> Unit,
-    modifier: Modifier = Modifier,
     defaultSimId: String? = null,
     speedDialSlots: Map<Char, SpeedDialSlot> = emptyMap(),
     dialpadTonesEnabled: Boolean = true,

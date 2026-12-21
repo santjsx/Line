@@ -1,7 +1,10 @@
 package com.aura.phone.ui.settings
 
+import com.aura.phone.ui.navigation.predictiveBack
 import com.aura.phone.core.designsystem.theme.accentStyle
-import android.annotation.TargetApi
+import androidx.annotation.RequiresApi
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.Context
@@ -27,7 +30,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.RadioButton
 import androidx.compose.ui.graphics.SolidColor
-import com.aura.phone.core.designsystem.theme.Oled
 import com.aura.phone.core.designsystem.theme.ThemeMode
 import com.aura.phone.core.designsystem.theme.ViceGradients
 import com.aura.phone.core.designsystem.theme.palette
@@ -135,14 +137,14 @@ fun SettingsScreen(
     onOpenPosterStudio: () -> Unit,
     onOpenSpamShield: () -> Unit,
     onOpenReminders: () -> Unit,
-    initialSubpage: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialSubpage: String? = null
 ) {
     val palette = LocalAuraPalette.current
     val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
     val app = context.applicationContext as AuraApplication
-    val settings by settingsRepository.settings.collectAsState(initial = AppSettings(themeMode = settingsRepository.currentTheme))
+    val settings by settingsRepository.settings.collectAsState(initial = AppSettings(themeMode = settingsRepository.currentTheme, iconShape = settingsRepository.currentIconShape))
     val scope = rememberCoroutineScope()
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -158,7 +160,7 @@ fun SettingsScreen(
         )
     }
 
-    val predictiveBackMod = com.aura.phone.ui.navigation.rememberPredictiveBackModifier(enabled = true) {
+    val predictiveBackMod = Modifier.predictiveBack(enabled = true) {
         when {
             showLanguageFallbackDialog -> showLanguageFallbackDialog = false
             showVoicemailDialog -> showVoicemailDialog = false
@@ -349,16 +351,17 @@ private fun SettingsMainListContent(
 
     var showTheme by rememberSaveable { mutableStateOf(false) }
     val themeScope = rememberCoroutineScope()
+    var showIconShape by rememberSaveable { mutableStateOf(false) }
+    if (showIconShape) {
+        IconShapeDialog(settings.themeMode, settings.iconShape, { showIconShape = false }) { shape ->
+            themeScope.launch { settingsRepository.setIconShape(shape) }
+            showIconShape = false
+        }
+    }
     if (showTheme) {
         ThemeDialog(settings.themeMode, { showTheme = false }) { mode ->
             themeScope.launch {
                 settingsRepository.setThemeMode(mode)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && context is Activity) {
-                    // Android stores this override for subsequent cold starts. Zero restores the manifest.
-                    context.splashScreen.setSplashScreenTheme(
-                        if (mode == ThemeMode.OLED_GRADIENT) R.style.Theme_AURAPhone_Oled else 0
-                    )
-                }
             }
             showTheme = false
         }
@@ -413,6 +416,9 @@ private fun SettingsMainListContent(
                     )
                     add(SettingsEntry("Theme", settings.themeMode.label, R.drawable.ic_line_style) {
                         showTheme = true
+                    })
+                    add(SettingsEntry("App icon shape", settings.iconShape.label, R.drawable.ic_line_style) {
+                        showIconShape = true
                     })
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         add(
@@ -672,7 +678,7 @@ internal fun formatAppLanguageSubtitle(currentTag: String?, fallbackDesc: String
     }
 }
 
-@TargetApi(Build.VERSION_CODES.TIRAMISU)
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal fun buildAppLocaleSettingsIntent(packageName: String, isActivityContext: Boolean): Intent {
     return Intent(Settings.ACTION_APP_LOCALE_SETTINGS).apply {
         data = Uri.fromParts("package", packageName, null)
@@ -792,17 +798,17 @@ internal fun AppLanguageFallbackDialog(
 }
 
 @Composable
-private fun ThemeDialog(selected: ThemeMode, dismiss: () -> Unit, select: (ThemeMode) -> Unit) {
+internal fun ThemeDialog(selected: ThemeMode, dismiss: () -> Unit, select: (ThemeMode) -> Unit) {
     val palette = LocalAuraPalette.current
     AlertDialog(
         onDismissRequest = dismiss,
         containerColor = palette.bottomSheet,
         title = { Text("Theme", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
         text = {
-            Column(Modifier.selectableGroup()) {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
                 ThemeMode.entries.forEach { mode ->
                     val preview = mode.palette
-                    val oled = mode == ThemeMode.OLED_GRADIENT
+                    val oled = mode.isOled
                     Row(
                         Modifier.fillMaxWidth().selectable(
                             selected = selected == mode, role = Role.RadioButton, onClick = { select(mode) }
@@ -816,7 +822,7 @@ private fun ThemeDialog(selected: ThemeMode, dismiss: () -> Unit, select: (Theme
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Box(Modifier.size(28.dp, 5.dp).background(
-                                if (oled) Oled.signature else SolidColor(preview.primaryText), CircleShape
+                                preview.gradients?.signature ?: SolidColor(preview.primaryText), CircleShape
                             ))
                             Row(Modifier.fillMaxWidth().background(preview.floatingNav, CircleShape).padding(3.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween) {

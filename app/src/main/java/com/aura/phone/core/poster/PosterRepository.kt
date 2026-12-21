@@ -1,5 +1,6 @@
 package com.aura.phone.core.poster
 
+import androidx.core.content.edit
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -531,9 +532,9 @@ class LocalPosterRepository(
 
     private fun restorePreviousValue(storageKey: String, previousJson: String?) {
         runCatching {
-            val editor = prefs.edit()
-            if (previousJson != null) editor.putString(storageKey, previousJson) else editor.remove(storageKey)
-            editor.commit()
+            prefs.edit(commit = true) {
+                if (previousJson != null) putString(storageKey, previousJson) else remove(storageKey)
+            }
         }
     }
 

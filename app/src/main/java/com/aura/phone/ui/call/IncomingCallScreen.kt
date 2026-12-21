@@ -10,6 +10,7 @@ import com.aura.phone.core.settings.CustomCallThemeConfig
 @Composable
 fun IncomingCallScreen(
     call: CallSnapshot,
+    modifier: Modifier = Modifier,
     poster: ContactPoster? = null,
     isSimpleMode: Boolean = false,
     reducedMotion: Boolean = false,
@@ -23,8 +24,7 @@ fun IncomingCallScreen(
     startRevealed: Boolean = false,
     onAnswer: () -> Unit,
     onDecline: () -> Unit,
-    onRejectWithMessage: (String) -> Unit = { onDecline() },
-    modifier: Modifier = Modifier
+    onRejectWithMessage: (String) -> Unit = { onDecline() }
 ) {
     UnifiedCallScreen(
         call = call,

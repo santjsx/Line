@@ -6,6 +6,7 @@ import android.speech.tts.TextToSpeech
 import android.util.Log
 import com.aura.phone.core.designsystem.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -95,6 +96,7 @@ data class AppSettings(
     val proximitySensorEnabled: Boolean = true,
     val customVoicemailNumber: String = "",
     val themeMode: ThemeMode = ThemeMode.VICE_CITY,
+    val iconShape: AppIconShape = AppIconShape.SYSTEM_DEFAULT,
     val callScreenTheme: CallScreenThemeId = CallScreenThemeId.VICE_CITY,
     val useContactPhotoInCall: Boolean = true,
     val dotMatrixAvatars: Boolean = true,
@@ -132,6 +134,7 @@ data class AppSettings(
 
 interface SettingsRepository {
     val currentTheme: ThemeMode get() = ThemeMode.VICE_CITY
+    val currentIconShape: AppIconShape get() = AppIconShape.SYSTEM_DEFAULT
     val settings: Flow<AppSettings>
     suspend fun updateSettings(newSettings: AppSettings)
     suspend fun setSimpleMode(enabled: Boolean)
@@ -141,6 +144,7 @@ interface SettingsRepository {
     suspend fun setProximitySensorEnabled(enabled: Boolean)
     suspend fun setCustomVoicemailNumber(number: String)
     suspend fun setThemeMode(mode: ThemeMode)
+    suspend fun setIconShape(shape: AppIconShape) = updateSettings(settings.first().copy(iconShape = shape))
     suspend fun setCallScreenTheme(theme: CallScreenThemeId)
     suspend fun setUseContactPhotoInCall(enabled: Boolean)
     suspend fun setDotMatrixAvatars(enabled: Boolean)
@@ -187,6 +191,7 @@ class LocalSettingsRepository(
         private const val KEY_PROXIMITY_ENABLED = "proximity_enabled"
         private const val KEY_VOICEMAIL_NUM = "custom_voicemail_number"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_ICON_SHAPE = "icon_shape"
         private const val KEY_CALL_SCREEN_THEME = "call_screen_theme"
         private const val KEY_USE_CONTACT_PHOTO_CALL = "use_contact_photo_call"
         private const val KEY_DOT_MATRIX_AVATARS = "dot_matrix_avatars"
@@ -230,6 +235,7 @@ class LocalSettingsRepository(
 
     private val writeMutex = Mutex()
     private val _settings = MutableStateFlow(readSettings())
+    override val currentIconShape get() = _settings.value.iconShape
     override val currentTheme: ThemeMode get() = _settings.value.themeMode
     override val settings: Flow<AppSettings> = _settings.asStateFlow()
 
@@ -262,6 +268,7 @@ class LocalSettingsRepository(
                 .putBoolean(KEY_PROXIMITY_ENABLED, newSettings.proximitySensorEnabled)
                 .putString(KEY_VOICEMAIL_NUM, newSettings.customVoicemailNumber)
                 .putString(KEY_THEME_MODE, newSettings.themeMode.name)
+                .putString(KEY_ICON_SHAPE, newSettings.iconShape.name)
                 .putString(KEY_CALL_SCREEN_THEME, newSettings.callScreenTheme.name)
                 .putBoolean(KEY_USE_CONTACT_PHOTO_CALL, newSettings.useContactPhotoInCall)
                 .putBoolean(KEY_DOT_MATRIX_AVATARS, newSettings.dotMatrixAvatars)
@@ -332,6 +339,8 @@ class LocalSettingsRepository(
     override suspend fun setProximitySensorEnabled(enabled: Boolean) = mutateSettings { it.copy(proximitySensorEnabled = enabled) }
 
     override suspend fun setCustomVoicemailNumber(number: String) = mutateSettings { it.copy(customVoicemailNumber = number.trim()) }
+
+    override suspend fun setIconShape(shape: AppIconShape) = mutateSettings { it.copy(iconShape = shape) }
 
     override suspend fun setThemeMode(mode: ThemeMode) =
         mutateSettings { it.copy(themeMode = mode) }
@@ -463,6 +472,7 @@ class LocalSettingsRepository(
             proximitySensorEnabled = prefs.getBoolean(KEY_PROXIMITY_ENABLED, true),
             customVoicemailNumber = prefs.getString(KEY_VOICEMAIL_NUM, "") ?: "",
             themeMode = themeMode,
+            iconShape = AppIconShape.fromPersisted(runCatching { prefs.getString(KEY_ICON_SHAPE, null) }.getOrNull()),
             callScreenTheme = callTheme,
             useContactPhotoInCall = prefs.getBoolean(KEY_USE_CONTACT_PHOTO_CALL, true),
             dotMatrixAvatars = prefs.getBoolean(KEY_DOT_MATRIX_AVATARS, true),

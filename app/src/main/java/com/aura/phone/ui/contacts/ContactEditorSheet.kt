@@ -1,5 +1,7 @@
 package com.aura.phone.ui.contacts
 
+import androidx.core.net.toUri
+import com.aura.phone.ui.navigation.predictiveBack
 import com.aura.phone.core.designsystem.theme.accentStyle
 import android.Manifest
 import android.app.Activity
@@ -378,7 +380,7 @@ fun ContactEditorOverlay(
     val ringtoneLabel = remember(customRingtoneUri) {
         val raw = customRingtoneUri?.takeIf { it.isNotBlank() } ?: return@remember "Default"
         runCatching {
-            RingtoneManager.getRingtone(context, Uri.parse(raw))?.getTitle(context)
+            RingtoneManager.getRingtone(context, raw.toUri())?.getTitle(context)
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Custom"
     }
 
@@ -619,7 +621,7 @@ fun ContactEditorOverlay(
         }
     }
 
-    val predictiveBackMod = com.aura.phone.ui.navigation.rememberPredictiveBackModifier(enabled = !isSaving) {
+    val predictiveBackMod = Modifier.predictiveBack(enabled = !isSaving) {
         if (pendingCropUri != null) {
             pendingCropUri = null
         } else if (!isSaving) {
@@ -1007,7 +1009,7 @@ fun ContactEditorOverlay(
                                         putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
                                         putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
                                         customRingtoneUri?.takeIf { it.isNotBlank() }?.let { raw ->
-                                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(raw))
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, raw.toUri())
                                         }
                                     }
                                     runCatching { ringtoneLauncher.launch(pickerIntent) }.onFailure {

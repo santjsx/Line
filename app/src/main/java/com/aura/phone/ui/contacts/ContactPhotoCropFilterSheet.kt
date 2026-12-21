@@ -1,5 +1,7 @@
 package com.aura.phone.ui.contacts
 
+import androidx.core.graphics.withTranslation
+import androidx.core.graphics.createBitmap
 import com.aura.phone.core.designsystem.theme.accentStyle
 import android.content.Context
 import android.graphics.Bitmap
@@ -139,7 +141,7 @@ internal fun renderCroppedFilteredPhoto(
     offsetY: Float,
     outputSizePx: Int = 512
 ): Pair<ByteArray, String?> {
-    val output = Bitmap.createBitmap(outputSizePx, outputSizePx, Bitmap.Config.ARGB_8888)
+    val output = createBitmap(outputSizePx, outputSizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(output)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     androidColorMatrixForPreset(preset)?.let { paint.colorFilter = ColorMatrixColorFilter(it) }
@@ -155,11 +157,10 @@ internal fun renderCroppedFilteredPhoto(
     val left = (outputSizePx - drawW) / 2f + offsetX * normShiftFactor
     val top = (outputSizePx - drawH) / 2f + offsetY * normShiftFactor
 
-    canvas.save()
-    canvas.translate(left, top)
-    canvas.scale(totalScale, totalScale)
-    canvas.drawBitmap(source, 0f, 0f, paint)
-    canvas.restore()
+    canvas.withTranslation(left, top) {
+        scale(totalScale, totalScale)
+        drawBitmap(source, 0f, 0f, paint)
+    }
 
     val jpegOut = ByteArrayOutputStream()
     output.compress(Bitmap.CompressFormat.JPEG, 88, jpegOut)
@@ -182,7 +183,7 @@ internal fun renderTextBadgeAvatarJpeg(
     fontSizePx: Float = 240f
 ): Pair<ByteArray, String?> {
     val size = 512
-    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val bmp = createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     canvas.drawColor(backgroundArgb)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

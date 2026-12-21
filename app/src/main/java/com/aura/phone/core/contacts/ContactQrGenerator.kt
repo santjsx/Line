@@ -1,5 +1,6 @@
 package com.aura.phone.core.contacts
 
+import androidx.core.graphics.createBitmap
 import android.graphics.Bitmap
 import android.graphics.Color
 import com.aura.phone.core.model.ContactItem
@@ -82,7 +83,7 @@ object ContactQrGenerator {
                     pixels[offset + x] = if (matrix.get(x, y)) foregroundColor else backgroundColor
                 }
             }
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
                 setPixels(pixels, 0, width, 0, 0, width, height)
             }
         }.getOrNull()

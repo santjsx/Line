@@ -15,4 +15,22 @@
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowSplashScreenBackground">@android:color/black</item>
     </style>
+    <style name="Theme.AURAPhone.OledGradient" parent="Theme.AURAPhone.Oled">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/line_oled_gradient_mark</item>
+    </style>
+    <style name="Theme.AURAPhone.ArcticGlow" parent="Theme.AURAPhone.Oled">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/line_arctic_glow_mark</item>
+    </style>
+    <style name="Theme.AURAPhone.CherryMist" parent="Theme.AURAPhone.Oled">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/line_cherry_mist_mark</item>
+    </style>
+    <style name="Theme.AURAPhone.SunsetCore" parent="Theme.AURAPhone.Oled">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/line_sunset_core_mark</item>
+    </style>
+    <style name="Theme.AURAPhone.VioletHaze" parent="Theme.AURAPhone.Oled">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/line_violet_haze_mark</item>
+    </style>
+    <style name="Theme.AURAPhone.MidnightShift" parent="Theme.AURAPhone.Oled">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/line_midnight_shift_mark</item>
+    </style>
 </resources>

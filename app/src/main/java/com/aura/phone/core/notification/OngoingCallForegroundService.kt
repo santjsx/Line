@@ -4,7 +4,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
@@ -33,11 +32,7 @@ class OngoingCallForegroundService : Service() {
         fun startOrUpdate(context: Context) {
             val intent = Intent(context, OngoingCallForegroundService::class.java)
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
+                context.startForegroundService(intent)
             } catch (e: Exception) {
                 Log.w(TAG, "Unable to start OngoingCallForegroundService directly", e)
             }
@@ -45,7 +40,8 @@ class OngoingCallForegroundService : Service() {
 
         fun stop(context: Context) {
             try {
-                context.stopService(Intent(context, OngoingCallForegroundService::class.java))
+                val intent = Intent(context, OngoingCallForegroundService::class.java)
+                context.stopService(intent)
             } catch (e: Exception) {
                 Log.w(TAG, "Unable to stop OngoingCallForegroundService cleanly", e)
             }
@@ -92,27 +88,21 @@ class OngoingCallForegroundService : Service() {
         if (ongoing == null) {
             // Never post a competing incoming notification on channel/ID 4001 for a ringing call;
             // fulfill API 26+ startForeground contract briefly if needed and immediately stop cleanly.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val transient = androidx.core.app.NotificationCompat.Builder(
+            val transient = androidx.core.app.NotificationCompat.Builder(
+                this,
+                CallNotificationManager.CHANNEL_ACTIVE_ID
+            )
+                .setSmallIcon(com.aura.phone.R.drawable.ic_notification_call)
+                .setContentTitle(getString(com.aura.phone.R.string.app_name))
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MIN)
+                .build()
+            runCatching {
+                ServiceCompat.startForeground(
                     this,
-                    CallNotificationManager.CHANNEL_ACTIVE_ID
+                    CallNotificationManager.NOTIFICATION_ID_BASE,
+                    transient,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
                 )
-                    .setSmallIcon(com.aura.phone.R.drawable.ic_notification_call)
-                    .setContentTitle(getString(com.aura.phone.R.string.app_name))
-                    .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MIN)
-                    .build()
-                runCatching {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        ServiceCompat.startForeground(
-                            this,
-                            CallNotificationManager.NOTIFICATION_ID_BASE,
-                            transient,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
-                        )
-                    } else {
-                        startForeground(CallNotificationManager.NOTIFICATION_ID_BASE, transient)
-                    }
-                }
             }
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -154,16 +144,12 @@ class OngoingCallForegroundService : Service() {
             isSpeakerOn = isSpeakerOn
         )
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceCompat.startForeground(
-                    this,
-                    CallNotificationManager.NOTIFICATION_ID_BASE,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
-                )
-            } else {
-                startForeground(CallNotificationManager.NOTIFICATION_ID_BASE, notification)
-            }
+            ServiceCompat.startForeground(
+                this,
+                CallNotificationManager.NOTIFICATION_ID_BASE,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            )
         } catch (e: Exception) {
             Log.w(TAG, "Failed calling startForeground for ongoing call", e)
             app.callNotificationManager.showCallNotification(call, isMuted, isSpeakerOn = isSpeakerOn)

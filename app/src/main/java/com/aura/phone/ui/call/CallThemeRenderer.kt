@@ -2,7 +2,6 @@ package com.aura.phone.ui.call
 
 import com.aura.phone.core.designsystem.theme.accentStyle
 import com.aura.phone.core.designsystem.theme.isOled
-import com.aura.phone.core.designsystem.theme.Oled
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -137,13 +136,13 @@ fun resolveCallerIdentity(call: CallSnapshot): ResolvedCallerIdentity {
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun CallScreenBackground(
+    modifier: Modifier = Modifier,
     themeId: CallScreenThemeId = CallScreenThemeId.VICE_CITY,
     customConfig: CustomCallThemeConfig = CustomCallThemeConfig(),
     photoUri: String? = null,
     poster: ContactPoster? = null,
     useContactPhoto: Boolean = true,
     callState: CallState = CallState.ACTIVE,
-    modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
     val reducedMotion = LocalReducedMotion.current
@@ -294,8 +293,8 @@ private fun VicePosterContrastScrim(subtle: Boolean = false) {
 @Composable
 fun CallStatusIndicator(
     state: CallState,
-    textColor: Color = LocalAuraPalette.current.primaryText,
     modifier: Modifier = Modifier,
+    textColor: Color = LocalAuraPalette.current.primaryText,
     needsAccountSelection: Boolean = false,
     disconnectReason: String? = null
 ) {
@@ -370,9 +369,9 @@ internal fun CallStatusPill(
 internal fun CallStatusHeaderBar(
     call: CallSnapshot,
     frozenDurationSeconds: Long?,
+    modifier: Modifier = Modifier,
     timerColor: Color = LocalAuraPalette.current.primaryText,
-    showHorizonDivider: Boolean = true,
-    modifier: Modifier = Modifier
+    showHorizonDivider: Boolean = true
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -400,7 +399,7 @@ internal fun CallStatusHeaderBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(0.6.dp)
-                    .background(if (LocalAuraPalette.current.isOled) Oled.sunset else ViceGradients.artDecoHairline(alpha = 0.28f))
+                    .background(LocalAuraPalette.current.gradients?.sunset ?: ViceGradients.artDecoHairline(alpha = 0.28f))
             )
         }
     }
@@ -468,8 +467,8 @@ data class CallSpamDisplayInfo(
 @Composable
 fun CallSpamNoticeSlot(
     spamInfo: CallSpamDisplayInfo?,
-    isLight: Boolean = false,
     modifier: Modifier = Modifier,
+    isLight: Boolean = false,
     centered: Boolean = false
 ) {
     val palette = LocalAuraPalette.current
@@ -521,9 +520,9 @@ fun CallSpamNoticeSlot(
 fun CallDurationText(
     call: CallSnapshot,
     frozenDurationSeconds: Long?,
+    modifier: Modifier = Modifier,
     textColor: Color = LocalAuraPalette.current.secondaryText,
     fontFamily: FontFamily = NeutralSansFamily,
-    modifier: Modifier = Modifier,
     fontSize: TextUnit = 14.sp,
     fontWeight: FontWeight = FontWeight.Medium,
     contentAlignment: Alignment = Alignment.CenterEnd
@@ -587,6 +586,7 @@ fun CallDurationText(
 @Composable
 fun CallerIdentityStage(
     call: CallSnapshot,
+    modifier: Modifier = Modifier,
     themeId: CallScreenThemeId = CallScreenThemeId.VICE_CITY,
     photoUri: String?,
     frozenDurationSeconds: Long?,
@@ -595,8 +595,7 @@ fun CallerIdentityStage(
     customConfig: CustomCallThemeConfig = CustomCallThemeConfig(),
     compactMode: Boolean = false,
     isLocked: Boolean = false,
-    spamNotice: CallSpamDisplayInfo? = null,
-    modifier: Modifier = Modifier
+    spamNotice: CallSpamDisplayInfo? = null
 ) {
     val palette = LocalAuraPalette.current
     val identity = remember(

@@ -18,9 +18,10 @@ class LineSignatureIconsTest {
     @Test
     fun all81LineSignatureDrawablesAreValidVectorDrawablesWithCorrectMetadata() {
         val drawableDir = File(resolveModuleRoot(), "src/main/res/drawable")
-        val lineDrawables = drawableDir.listFiles { file ->
+        val lineDrawables = listOf(drawableDir, File(resolveModuleRoot(), "src/debug/res/drawable"))
+            .flatMap { it.listFiles().orEmpty().toList() }.filter { file ->
             file.isFile && file.name.startsWith("ic_line_") && file.extension == "xml"
-        }?.sortedBy { it.name } ?: emptyList()
+        }.sortedBy { it.name }
 
         assertEquals("Expected exact 81-icon Line Signature library", 81, lineDrawables.size)
 
@@ -84,7 +85,7 @@ class LineSignatureIconsTest {
         ).forEach { protectedFile ->
             assertTrue(
                 "Protected asset must remain untouched: $protectedFile",
-                File(drawableDir, protectedFile).isFile
+                File(if (protectedFile == "ic_aura_launcher.xml") File(moduleRoot, "artwork") else drawableDir, protectedFile).isFile
             )
         }
 

@@ -1,5 +1,7 @@
 package com.aura.phone.core.updates
 
+import androidx.core.net.toUri
+import androidx.core.content.edit
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -880,21 +882,13 @@ class OtaUpdateManager(
 
     fun canRequestPackageInstalls(): Boolean {
         return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.packageManager.canRequestPackageInstalls()
-            } else true
+            context.packageManager.canRequestPackageInstalls()
         }.getOrDefault(false)
     }
 
     fun createManageInstallPermissionIntent(): Intent {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        } else {
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+        return Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }
 
@@ -904,16 +898,16 @@ class OtaUpdateManager(
             DEFAULT_GITHUB_RELEASE_URL
         } else trimmed
         val cleanToken = authToken.trim()
-        prefs.edit()
-            .putString(KEY_FEED_URL, cleanUrl)
-            .putString(KEY_AUTH_TOKEN, cleanToken)
-            .putBoolean(KEY_AUTO_CHECK, autoCheckEnabled)
-            .remove(KEY_LAST_CHECK)
-            .remove(KEY_ETAG)
-            .remove(KEY_CACHED_RELEASE_JSON)
-            .remove(KEY_CACHED_MANIFEST_JSON)
-            .remove(KEY_RETRY_AFTER_UNTIL)
-            .apply()
+        prefs.edit {
+            putString(KEY_FEED_URL, cleanUrl)
+            putString(KEY_AUTH_TOKEN, cleanToken)
+            putBoolean(KEY_AUTO_CHECK, autoCheckEnabled)
+            remove(KEY_LAST_CHECK)
+            remove(KEY_ETAG)
+            remove(KEY_CACHED_RELEASE_JSON)
+            remove(KEY_CACHED_MANIFEST_JSON)
+            remove(KEY_RETRY_AFTER_UNTIL)
+        }
         _state.update {
             it.copy(sourceConfig = OtaSourceConfig(cleanUrl, cleanToken, autoCheckEnabled))
         }
@@ -923,10 +917,10 @@ class OtaUpdateManager(
         promptInterruptedByBlock = false
         val until = clockMillis() + LATER_DEFER_MS
         val key = OtaVersionUtils.releaseKey(release)
-        prefs.edit()
-            .putString(KEY_DEFERRED_RELEASE_KEY, key)
-            .putLong(KEY_DEFERRED_UNTIL, until)
-            .apply()
+        prefs.edit {
+            putString(KEY_DEFERRED_RELEASE_KEY, key)
+            putLong(KEY_DEFERRED_UNTIL, until)
+        }
         _state.update { it.copy(isPromptVisible = false, isPromptDeferred = true) }
     }
 
@@ -1073,7 +1067,7 @@ class OtaUpdateManager(
             if (generation != requestGeneration.get()) return@launch
 
             result.onSuccess { release ->
-                if (!restoreCachedCheck) prefs.edit().putLong(KEY_LAST_CHECK, checkedAt).apply()
+                if (!restoreCachedCheck) prefs.edit { putLong(KEY_LAST_CHECK, checkedAt) }
                 if (release == null) {
                     if (isManual || _state.value.phase !is OtaPhase.ReadyToInstall) {
                         _state.update {
@@ -1379,10 +1373,10 @@ class OtaUpdateManager(
             return
         }
 
-        prefs.edit()
-            .putLong(KEY_PENDING_INSTALL_VERSION_CODE, recheck.versionCode ?: release.versionCode ?: 0L)
-            .putString(KEY_PENDING_INSTALL_APK_NAME, apkFile.name)
-            .apply()
+        prefs.edit {
+            putLong(KEY_PENDING_INSTALL_VERSION_CODE, recheck.versionCode ?: release.versionCode ?: 0L)
+            putString(KEY_PENDING_INSTALL_APK_NAME, apkFile.name)
+        }
 
         _state.update { it.copy(phase = OtaPhase.Installing(release, "Preparing in-app package installer...")) }
 
@@ -1465,10 +1459,10 @@ class OtaUpdateManager(
             }
             return false
         }
-        prefs.edit()
-            .putLong(KEY_PENDING_INSTALL_VERSION_CODE, recheck.versionCode ?: release.versionCode ?: 0L)
-            .putString(KEY_PENDING_INSTALL_APK_NAME, apkFile.name)
-            .apply()
+        prefs.edit {
+            putLong(KEY_PENDING_INSTALL_VERSION_CODE, recheck.versionCode ?: release.versionCode ?: 0L)
+            putString(KEY_PENDING_INSTALL_APK_NAME, apkFile.name)
+        }
         return runCatching {
             val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -1490,10 +1484,10 @@ class OtaUpdateManager(
         downloadJob?.cancel()
         downloadJob = null
         otaUpdatesDir().listFiles()?.forEach { it.delete() }
-        prefs.edit()
-            .remove(KEY_PENDING_INSTALL_VERSION_CODE)
-            .remove(KEY_PENDING_INSTALL_APK_NAME)
-            .apply()
+        prefs.edit {
+            remove(KEY_PENDING_INSTALL_VERSION_CODE)
+            remove(KEY_PENDING_INSTALL_APK_NAME)
+        }
         _state.update { it.copy(phase = OtaPhase.Idle, isPromptVisible = false) }
     }
 
@@ -1553,7 +1547,7 @@ class OtaUpdateManager(
                         val retryAfterSec = conn.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
                         if (retryAfterSec != null && retryAfterSec > 0L) {
                             val backoffMs = retryAfterSec.coerceAtMost(24L * 3600L) * 1000L
-                            prefs.edit().putLong(KEY_RETRY_AFTER_UNTIL, clockMillis() + backoffMs).apply()
+                            prefs.edit { putLong(KEY_RETRY_AFTER_UNTIL, clockMillis() + backoffMs) }
                         }
                         throw OtaException(
                             title = "Rate limit or access denied ($code)",
@@ -1572,12 +1566,12 @@ class OtaUpdateManager(
 
                     val body = conn.inputStream.bufferedReader().use { it.readText() }
                     val responseEtag = conn.getHeaderField("ETag")?.takeIf { it.isNotBlank() }
-                    prefs.edit().apply {
+                    prefs.edit {
                         if (responseEtag != null) putString(KEY_ETAG, responseEtag) else remove(KEY_ETAG)
                         putString(KEY_CACHED_RELEASE_JSON, body)
                         remove(KEY_CACHED_MANIFEST_JSON)
                         remove(KEY_RETRY_AFTER_UNTIL)
-                    }.apply()
+                    }
 
                     return@runCatching resolveReleaseWithOptionalManifest(
                         body = body,
@@ -1629,7 +1623,7 @@ class OtaUpdateManager(
                     acceptHeader = if (manifestUrl == parsedGitHub.manifestApiAssetUrl) "application/octet-stream" else "application/json",
                     authToken = if (config.authToken.isNotBlank() && OtaVersionUtils.canAttachAuthHeader(manifestUrl)) config.authToken else null,
                     originHost = originHost
-                )?.also { prefs.edit().putString(KEY_CACHED_MANIFEST_JSON, it).apply() }
+                )?.also { prefs.edit { putString(KEY_CACHED_MANIFEST_JSON, it) } }
                     ?: throw OtaException("Manifest unreadable", "Could not download update-manifest.json to verify this release.")
                 val manifest = OtaVersionUtils.parseReleaseManifestJson(
                     json = manifestRaw,
@@ -1825,12 +1819,7 @@ class OtaUpdateManager(
         }
 
         val pm = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            PackageManager.GET_SIGNING_CERTIFICATES
-        } else {
-            @Suppress("DEPRECATION")
-            PackageManager.GET_SIGNATURES
-        }
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
         val info: PackageInfo? = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
@@ -1890,7 +1879,7 @@ class OtaUpdateManager(
             )
         }
 
-        val remoteCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+        val remoteCode = info.longVersionCode
         val isTooOld = if (requireRemoteStrict) {
             remoteCode <= _state.value.currentVersionCode
         } else {
@@ -1919,12 +1908,7 @@ class OtaUpdateManager(
     private fun readInstalledSigningDigests(): Set<String> {
         return runCatching {
             val pm = context.packageManager
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                PackageManager.GET_SIGNING_CERTIFICATES
-            } else {
-                @Suppress("DEPRECATION")
-                PackageManager.GET_SIGNATURES
-            }
+            val flags = PackageManager.GET_SIGNING_CERTIFICATES
             val installed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
             } else {
@@ -1936,16 +1920,13 @@ class OtaUpdateManager(
     }
 
     private fun extractCertDigests(info: PackageInfo): Set<String> {
-        val signatures: Array<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val signatures: Array<Signature> = run {
             val signingInfo: SigningInfo = info.signingInfo ?: return emptySet()
             if (signingInfo.hasMultipleSigners()) {
                 signingInfo.apkContentsSigners
             } else {
                 signingInfo.signingCertificateHistory ?: signingInfo.apkContentsSigners
             }
-        } else {
-            @Suppress("DEPRECATION")
-            info.signatures ?: emptyArray()
         }
         return signatures.mapNotNull { sig ->
             runCatching {
@@ -1986,10 +1967,10 @@ class OtaUpdateManager(
                 if (installedCode >= pendingVersionCode) {
                     dir.listFiles()?.forEach { it.delete() }
                 }
-                prefs.edit()
-                    .remove(KEY_PENDING_INSTALL_VERSION_CODE)
-                    .remove(KEY_PENDING_INSTALL_APK_NAME)
-                    .apply()
+                prefs.edit {
+                    remove(KEY_PENDING_INSTALL_VERSION_CODE)
+                    remove(KEY_PENDING_INSTALL_APK_NAME)
+                }
             }
         }
     }
@@ -2031,7 +2012,7 @@ class OtaUpdateManager(
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
             val verName = info.versionName ?: "1.0"
-            val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+            val verCode = info.longVersionCode
             verName to verCode
         }.getOrDefault("1.0" to 33L)
     }
@@ -2040,7 +2021,7 @@ class OtaUpdateManager(
         val rawUrl = prefs.getString(KEY_FEED_URL, DEFAULT_GITHUB_RELEASE_URL).orEmpty().trim()
         val migratedUrl = when {
             rawUrl.isBlank() || rawUrl == LEGACY_GITHUB_RELEASE_URL -> {
-                prefs.edit().putString(KEY_FEED_URL, DEFAULT_GITHUB_RELEASE_URL).apply()
+                prefs.edit { putString(KEY_FEED_URL, DEFAULT_GITHUB_RELEASE_URL) }
                 DEFAULT_GITHUB_RELEASE_URL
             }
             else -> rawUrl

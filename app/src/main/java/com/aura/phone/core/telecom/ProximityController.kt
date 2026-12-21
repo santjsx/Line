@@ -1,7 +1,8 @@
 package com.aura.phone.core.telecom
 
 import android.content.Context
-import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import com.aura.phone.core.model.AudioRoute
@@ -16,6 +17,16 @@ class ProximityController(context: Context) {
         private const val TAG = "AuraProximityCtrl"
         private const val WAKE_LOCK_TAG = "aura:proximity_lock"
         const val WAIT_FOR_NO_PROXIMITY_FLAG = 1 // PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY
+    }
+
+    // Renew only while the earpiece session is active. A stalled process cannot hold the lock forever.
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
+    private val renew = Runnable { renewIfActive() }
+    private var requested = false
+
+    @Synchronized
+    private fun renewIfActive() {
+        if (requested) acquireTimedLock()
     }
 
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -59,20 +70,27 @@ class ProximityController(context: Context) {
 
     @Synchronized
     fun acquire() {
+        if (!isHeld) acquireTimedLock()
+    }
+
+    private fun acquireTimedLock() {
         val lock = wakeLock ?: return
-        if (!lock.isHeld) {
-            try {
-                lock.acquire()
-                Log.d(TAG, "Proximity wake lock acquired")
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to acquire proximity wake lock", e)
-            }
+        handler.removeCallbacks(renew)
+        try {
+            lock.acquire(30 * 60_000L)
+            requested = true
+            handler.postDelayed(renew, 25 * 60_000L)
+        } catch (e: Exception) {
+            requested = false
+            Log.e(TAG, "Failed to acquire proximity wake lock", e)
         }
     }
 
     @Synchronized
     fun release(flags: Int = 0) {
         val lock = wakeLock ?: return
+        requested = false
+        handler.removeCallbacks(renew)
         if (lock.isHeld) {
             try {
                 if (flags != 0) {

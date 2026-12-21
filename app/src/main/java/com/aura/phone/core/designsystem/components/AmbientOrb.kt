@@ -13,11 +13,11 @@ import com.aura.phone.core.poster.model.PosterOrbConfig
 @Composable
 fun AmbientOrb(
     callState: CallState,
+    modifier: Modifier = Modifier,
     isMuted: Boolean = false,
     orbConfig: PosterOrbConfig = PosterOrbConfig(),
     size: Dp = 180.dp,
-    reducedMotion: Boolean = false,
-    modifier: Modifier = Modifier
+    reducedMotion: Boolean = false
 ) {
     // Ambient Orb completely removed per user requirements for clean minimal design
 }

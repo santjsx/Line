@@ -106,7 +106,7 @@ internal fun resolveMainBackAction(
  * on gesture completion or 3-button Back presses.
  */
 @Composable
-fun rememberPredictiveBackModifier(
+fun Modifier.predictiveBack(
     enabled: Boolean = true,
     onBack: () -> Unit
 ): Modifier {
@@ -126,7 +126,7 @@ fun rememberPredictiveBackModifier(
         }
     }
 
-    return Modifier.graphicsLayer {
+    return graphicsLayer {
         if (!reducedMotion && dragProgress > 0f) {
             val p = dragProgress.coerceIn(0f, 1f)
             val s = 1f - p * 0.055f
@@ -140,11 +140,11 @@ fun rememberPredictiveBackModifier(
 @Composable
 fun FloatingDialerNavigation(
     selectedDestination: MainDestination,
+    modifier: Modifier = Modifier,
     hapticEnabled: Boolean = true,
     onSelectDestination: (MainDestination) -> Unit,
     onOpenDialpad: () -> Unit,
     onOpenSearch: () -> Unit,
-    modifier: Modifier = Modifier,
     layoutMode: RecentsLayoutMode = RecentsLayoutMode.CLASSIC
 ) {
     val palette = LocalAuraPalette.current
@@ -199,7 +199,7 @@ fun FloatingDialerNavigation(
                     .background(palette.floatingNav)
                     .border(0.5.dp, palette.subtleOutline, CircleShape)
                     .padding(horizontal = 4.dp, vertical = 4.dp)
-                    .then(capsule.indicator(selectedIndex, palette.selectedNav))
+                    .then(with(capsule) { Modifier.indicator(selectedIndex, palette.selectedNav) })
                     .testTag("floating_nav_bar"),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -222,7 +222,7 @@ fun FloatingDialerNavigation(
                         modifier = Modifier
                             .weight(1f)
                             .height(52.dp)
-                            .then(capsule.tab(index))
+                            .then(with(capsule) { Modifier.tab(index) })
                             .then(
                                 if (dest == MainDestination.KEYPAD) Modifier.testTag("nav_dialpad_fab")
                                 else Modifier

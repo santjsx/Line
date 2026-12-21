@@ -1,5 +1,6 @@
 package com.aura.phone.core.notification
 
+import androidx.core.net.toUri
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,7 +8,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
 import android.os.Build
 import android.util.Log
 import android.widget.RemoteViews
@@ -55,47 +55,45 @@ class CallNotificationManager(private val context: Context) {
     }
 
     private fun createNotificationChannels() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            // Incoming Call Channel: High Importance + sound/vibration
-            val incomingChannel = NotificationChannel(
-                CHANNEL_INCOMING_ID,
-                context.getString(R.string.incoming_call_channel_name),
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = context.getString(R.string.incoming_call_channel_desc)
-                enableLights(true)
-                lightColor = Color.CYAN
-                enableVibration(true)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            }
-
-            // Active Call Channel: Low/Default Importance (Ongoing, non-intrusive)
-            val activeChannel = NotificationChannel(
-                CHANNEL_ACTIVE_ID,
-                context.getString(R.string.call_notification_channel_name),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = context.getString(R.string.call_notification_channel_desc)
-                setShowBadge(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            }
-
-            val missedChannel = NotificationChannel(
-                CHANNEL_MISSED_ID,
-                "Missed Calls",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Notifications for missed incoming calls"
-                enableLights(true)
-                lightColor = Color.RED
-                enableVibration(true)
-                setShowBadge(true)
-            }
-
-            notificationManager.createNotificationChannel(incomingChannel)
-            notificationManager.createNotificationChannel(activeChannel)
-            notificationManager.createNotificationChannel(missedChannel)
+        // Incoming Call Channel: High Importance + sound/vibration
+        val incomingChannel = NotificationChannel(
+            CHANNEL_INCOMING_ID,
+            context.getString(R.string.incoming_call_channel_name),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = context.getString(R.string.incoming_call_channel_desc)
+            enableLights(true)
+            lightColor = Color.CYAN
+            enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
+
+        // Active Call Channel: Low/Default Importance (Ongoing, non-intrusive)
+        val activeChannel = NotificationChannel(
+            CHANNEL_ACTIVE_ID,
+            context.getString(R.string.call_notification_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = context.getString(R.string.call_notification_channel_desc)
+            setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+
+        val missedChannel = NotificationChannel(
+            CHANNEL_MISSED_ID,
+            "Missed Calls",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Notifications for missed incoming calls"
+            enableLights(true)
+            lightColor = Color.RED
+            enableVibration(true)
+            setShowBadge(true)
+        }
+
+        notificationManager.createNotificationChannel(incomingChannel)
+        notificationManager.createNotificationChannel(activeChannel)
+        notificationManager.createNotificationChannel(missedChannel)
     }
 
     fun canShowIncomingCalls(): Boolean = notificationManager.areNotificationsEnabled() &&
@@ -204,7 +202,7 @@ class CallNotificationManager(private val context: Context) {
     internal fun buildIncomingBroadcastPendingIntent(route: IncomingActionRoute): PendingIntent {
         val intent = Intent(context, CallNotificationReceiver::class.java).apply {
             action = route.action
-            data = Uri.parse("aura://call-action/${route.action}/${route.callId}")
+            data = "aura://call-action/${route.action}/${route.callId}".toUri()
             putExtra(EXTRA_CALL_ID, route.callId)
         }
         return PendingIntent.getBroadcast(
@@ -222,7 +220,7 @@ class CallNotificationManager(private val context: Context) {
     ) {
         val fullScreenIntent = Intent(context, CallActivity::class.java).apply {
             action = ACTION_SHOW_INCOMING_CALL
-            data = Uri.parse("aura://incoming/${call.id}")
+            data = "aura://incoming/${call.id}".toUri()
             putExtra(CallActivity.EXTRA_CALL_ID, call.id)
             putExtra(CallActivity.EXTRA_GENERATION, generation)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -314,7 +312,7 @@ class CallNotificationManager(private val context: Context) {
         isSpeakerOn: Boolean = false
     ): Notification {
         val contentIntent = Intent(context, CallActivity::class.java).apply {
-            data = Uri.parse("aura://ongoing/${call.id}")
+            data = "aura://ongoing/${call.id}".toUri()
             putExtra(CallActivity.EXTRA_CALL_ID, call.id)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -327,7 +325,7 @@ class CallNotificationManager(private val context: Context) {
 
         val hangUpIntent = Intent(context, CallNotificationReceiver::class.java).apply {
             action = ACTION_HANG_UP
-            data = Uri.parse("aura://call-action/$ACTION_HANG_UP/${call.id}")
+            data = "aura://call-action/$ACTION_HANG_UP/${call.id}".toUri()
             putExtra(EXTRA_CALL_ID, call.id)
         }
         val hangUpPendingIntent = PendingIntent.getBroadcast(
@@ -339,7 +337,7 @@ class CallNotificationManager(private val context: Context) {
 
         val muteIntent = Intent(context, CallNotificationReceiver::class.java).apply {
             action = ACTION_TOGGLE_MUTE
-            data = Uri.parse("aura://call-action/$ACTION_TOGGLE_MUTE/${call.id}")
+            data = "aura://call-action/$ACTION_TOGGLE_MUTE/${call.id}".toUri()
             putExtra(EXTRA_CALL_ID, call.id)
         }
         val mutePendingIntent = PendingIntent.getBroadcast(
@@ -351,7 +349,7 @@ class CallNotificationManager(private val context: Context) {
 
         val speakerIntent = Intent(context, CallNotificationReceiver::class.java).apply {
             action = ACTION_TOGGLE_SPEAKER
-            data = Uri.parse("aura://call-action/$ACTION_TOGGLE_SPEAKER/${call.id}")
+            data = "aura://call-action/$ACTION_TOGGLE_SPEAKER/${call.id}".toUri()
             putExtra(EXTRA_CALL_ID, call.id)
         }
         val speakerPendingIntent = PendingIntent.getBroadcast(

@@ -5,7 +5,14 @@ import androidx.compose.ui.graphics.Color
 
 enum class ThemeMode(val label: String) {
     VICE_CITY("GTA VI"),
-    OLED_GRADIENT("OLED – Gradient");
+    OLED_GRADIENT("OLED – Gradient"),
+    ARCTIC_GLOW("Arctic Glow"),
+    CHERRY_MIST("Cherry Mist"),
+    SUNSET_CORE("Sunset Core"),
+    VIOLET_HAZE("Violet Haze"),
+    MIDNIGHT_SHIFT("Midnight Shift");
+
+    val isOled get() = this != VICE_CITY
 
     companion object {
         fun fromPersisted(raw: String?): ThemeMode =
@@ -133,7 +140,8 @@ data class AuraPalette(
     val successGreen: Color,
     val speakerLavender: Color,
     val muteRose: Color,
-    val bluetoothCyan: Color
+    val bluetoothCyan: Color,
+    val gradients: OledGradients? = null
 )
 
 val ViceCitySignaturePalette = AuraPalette(

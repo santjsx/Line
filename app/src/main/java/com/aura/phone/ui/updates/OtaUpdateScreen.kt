@@ -1,6 +1,6 @@
 package com.aura.phone.ui.updates
 
-import com.aura.phone.core.designsystem.theme.Oled
+import com.aura.phone.ui.navigation.predictiveBack
 import com.aura.phone.core.designsystem.theme.isOled
 import com.aura.phone.core.designsystem.theme.accentStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -115,7 +115,7 @@ fun OtaUpdateScreen(
 
     var showSourceDialog by remember { mutableStateOf(false) }
 
-    val predictiveBackMod = com.aura.phone.ui.navigation.rememberPredictiveBackModifier(enabled = true) {
+    val predictiveBackMod = Modifier.predictiveBack(enabled = true) {
         if (showSourceDialog) {
             showSourceDialog = false
         } else {
@@ -963,7 +963,7 @@ fun UpdatePromptDialog(
                     .fillMaxWidth()
                     .height(2.dp)
                     .background(
-                        if (palette.isOled) Oled.signature else Brush.horizontalGradient(
+                        palette.gradients?.signature ?: Brush.horizontalGradient(
                             listOf(
                                 palette.accentPeach.copy(alpha = 0.72f),
                                 palette.characterPink.copy(alpha = 0.6f),
@@ -1103,7 +1103,7 @@ fun UpdatePromptDialog(
                                         .height(5.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (palette.isOled) Oled.sunset else Brush.horizontalGradient(
+                                            palette.gradients?.sunset ?: Brush.horizontalGradient(
                                                 listOf(palette.characterPink, palette.accentPeach)
                                             )
                                         )

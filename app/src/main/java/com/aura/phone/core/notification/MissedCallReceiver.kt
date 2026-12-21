@@ -1,5 +1,6 @@
 package com.aura.phone.core.notification
 
+import androidx.core.content.edit
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -55,10 +56,10 @@ class MissedCallReceiver : BroadcastReceiver() {
             if (bootCount != -1 && prevBoot != -1 && bootCount != prevBoot && signature == prevSignature && uptimeMs < 180_000L) {
                 return
             }
-            prefs.edit()
-                .putString(KEY_LAST_SIGNATURE, signature)
-                .putInt(KEY_LAST_BOOT_COUNT, bootCount)
-                .apply()
+            prefs.edit {
+                putString(KEY_LAST_SIGNATURE, signature)
+                putInt(KEY_LAST_BOOT_COUNT, bootCount)
+            }
 
             val pendingResult = goAsync()
             scope.launch {
@@ -115,9 +116,8 @@ class MissedCallReceiver : BroadcastReceiver() {
     }
 
     private fun clearPersistedMissedSignature(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .remove(KEY_LAST_SIGNATURE)
-            .apply()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            remove(KEY_LAST_SIGNATURE)
+        }
     }
 }

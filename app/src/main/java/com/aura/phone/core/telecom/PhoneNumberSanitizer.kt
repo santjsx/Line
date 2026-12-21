@@ -2,7 +2,6 @@ package com.aura.phone.core.telecom
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
 
@@ -101,12 +100,10 @@ object PhoneNumberSanitizer {
     fun isEmergencyNumber(context: Context, number: String): Boolean {
         val sanitized = sanitizePhoneNumber(number)
         if (sanitized.isBlank()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-            if (tm != null) {
-                val detected = runCatching { tm.isEmergencyNumber(sanitized) }.getOrNull()
-                if (detected != null) return detected
-            }
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        if (tm != null) {
+            val detected = runCatching { tm.isEmergencyNumber(sanitized) }.getOrNull()
+            if (detected != null) return detected
         }
         return try {
             @Suppress("DEPRECATION")

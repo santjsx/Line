@@ -1,6 +1,5 @@
 package com.aura.phone.core.permissions
 
-import android.app.Activity
 import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.Context
@@ -9,63 +8,39 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.telecom.TelecomManager
 import androidx.activity.result.ActivityResultLauncher
 import androidx.core.content.ContextCompat
 
 class RoleManagerHelper(private val context: Context) {
 
     fun isDefaultDialer(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = context.getSystemService(RoleManager::class.java)
-            roleManager?.isRoleHeld(RoleManager.ROLE_DIALER) == true
-        } else {
-            val telecomManager = context.getSystemService(TelecomManager::class.java)
-            telecomManager?.defaultDialerPackage == context.packageName
-        }
+        val roleManager = context.getSystemService(RoleManager::class.java)
+        return roleManager?.isRoleHeld(RoleManager.ROLE_DIALER) == true
     }
 
     fun requestDefaultDialer(launcher: ActivityResultLauncher<Intent>) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = context.getSystemService(RoleManager::class.java)
-            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_DIALER)) {
-                val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER)
-                launcher.launch(intent)
-            }
-        } else {
-            val intent = Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).apply {
-                putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, context.packageName)
-            }
+        val roleManager = context.getSystemService(RoleManager::class.java)
+        if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+            val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER)
             launcher.launch(intent)
         }
     }
 
     fun isCallScreeningRoleAvailable(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = context.getSystemService(RoleManager::class.java)
-            roleManager?.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) == true
-        } else {
-            false
-        }
+        val roleManager = context.getSystemService(RoleManager::class.java)
+        return roleManager?.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) == true
     }
 
     fun isCallScreeningRoleHeld(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = context.getSystemService(RoleManager::class.java)
-            roleManager?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
-        } else {
-            // Below Android Q, RoleManager.ROLE_CALL_SCREENING does not exist; default dialer handles screening
-            isDefaultDialer()
-        }
+        val roleManager = context.getSystemService(RoleManager::class.java)
+        return roleManager?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
     }
 
     fun requestCallScreeningRole(launcher: ActivityResultLauncher<Intent>) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = context.getSystemService(RoleManager::class.java)
-            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
-                val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
-                launcher.launch(intent)
-            }
+        val roleManager = context.getSystemService(RoleManager::class.java)
+        if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+            val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
+            launcher.launch(intent)
         }
     }
 

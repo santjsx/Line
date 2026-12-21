@@ -12,6 +12,7 @@ import com.aura.phone.core.settings.CustomCallThemeConfig
 @Composable
 fun ActiveCallScreen(
     call: CallSnapshot,
+    modifier: Modifier = Modifier,
     poster: ContactPoster? = null,
     isMuted: Boolean,
     audioRoute: AudioRoute,
@@ -38,8 +39,7 @@ fun ActiveCallScreen(
     onMergeCalls: () -> Unit = {},
     onOpenContact: () -> Unit = {},
     onSaveNote: (String) -> Unit = {},
-    onBlockCaller: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onBlockCaller: () -> Unit = {}
 ) {
     UnifiedCallScreen(
         call = call,

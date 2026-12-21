@@ -1,5 +1,6 @@
 package com.aura.phone.ui.poster
 
+import androidx.core.graphics.createBitmap
 import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import android.Manifest
 import android.content.Context
@@ -72,7 +73,7 @@ internal fun readAvatarPhoto(context: Context, uri: Uri): Bitmap =
     }
 
 internal fun renderStudioAvatar(photo: Bitmap?, label: String, background: Int, ink: Int): Bitmap {
-    val bitmap = Bitmap.createBitmap(AVATAR_SIZE, AVATAR_SIZE, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(AVATAR_SIZE, AVATAR_SIZE, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     canvas.drawColor(background)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)

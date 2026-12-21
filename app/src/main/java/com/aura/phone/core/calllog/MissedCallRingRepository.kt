@@ -1,5 +1,6 @@
 package com.aura.phone.core.calllog
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.SharedPreferences
 import com.aura.phone.core.model.CallDirection
@@ -265,6 +266,6 @@ class MissedCallRingRepository(
             sb.append('}')
         }
         sb.append(']')
-        prefs.edit().putString(KEY_ENTRIES_JSON, sb.toString()).apply()
+        prefs.edit { putString(KEY_ENTRIES_JSON, sb.toString()) }
     }
 }

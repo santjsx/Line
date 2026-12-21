@@ -1,5 +1,6 @@
 package com.aura.phone.ui.search
 
+import com.aura.phone.ui.navigation.predictiveBack
 import com.aura.phone.core.designsystem.theme.accentStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,6 +87,7 @@ fun SearchScreen(
     contacts: List<ContactItem>,
     suggestedContacts: List<ContactItem>,
     t9SearchEngine: T9SearchEngine,
+    modifier: Modifier = Modifier,
     hasContactsPermission: Boolean = true,
     useDotMatrixAvatars: Boolean = true,
     onCallClick: (String) -> Unit,
@@ -95,7 +97,6 @@ fun SearchScreen(
     onEditBeforeCall: (String) -> Unit = {},
     onBlockOrReport: (number: String, reason: String, reportAsSpam: Boolean) -> Unit = { _, _, _ -> },
     recentCallGroups: List<CallGroup> = emptyList(),
-    modifier: Modifier = Modifier,
     showContactPhotos: Boolean = true,
     externalQuery: String? = null,
     onExternalQueryConsumed: () -> Unit = {}
@@ -114,7 +115,7 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    val predictiveBackMod = com.aura.phone.ui.navigation.rememberPredictiveBackModifier(enabled = true) {
+    val predictiveBackMod = Modifier.predictiveBack(enabled = true) {
         when {
             blockReportTarget != null -> blockReportTarget = null
             longPressNumberTarget != null -> longPressNumberTarget = null

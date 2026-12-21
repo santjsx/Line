@@ -1,0 +1,7 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="-25%">
+    <!-- Match the 72-unit visible region of the 108-unit artwork without an opaque mask. -->
+    <layer-list>
+        <item android:drawable="@drawable/icon_plate_squircle" />
+        <item android:drawable="@drawable/line_violet_haze_mark_inset" />
+    </layer-list>
+</inset>

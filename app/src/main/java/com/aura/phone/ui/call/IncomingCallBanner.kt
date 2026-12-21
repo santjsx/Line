@@ -66,6 +66,7 @@ import kotlin.math.roundToInt
 @Composable
 fun IncomingCallBanner(
     call: CallSnapshot,
+    modifier: Modifier = Modifier,
     photoUri: String? = null,
     useContactPhoto: Boolean = true,
     useDotMatrixAvatar: Boolean = false,
@@ -75,8 +76,7 @@ fun IncomingCallBanner(
     onAnswer: () -> Unit,
     onDecline: () -> Unit,
     onExpand: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    onDismiss: () -> Unit
 ) {
     val palette = LocalAuraPalette.current
     val density = LocalDensity.current

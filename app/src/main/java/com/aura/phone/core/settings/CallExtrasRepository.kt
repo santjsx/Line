@@ -1,5 +1,6 @@
 package com.aura.phone.core.settings
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.Flow
@@ -58,6 +59,7 @@ class CallExtrasRepository(
             "proximitySensorEnabled" to settings.proximitySensorEnabled,
             "customVoicemailNumber" to settings.customVoicemailNumber,
             "themeMode" to settings.themeMode.name,
+            "iconShape" to settings.iconShape.name,
             "callScreenTheme" to settings.callScreenTheme.name,
             "useContactPhotoInCall" to settings.useContactPhotoInCall,
             "dotMatrixAvatars" to settings.dotMatrixAvatars,
@@ -102,6 +104,7 @@ class CallExtrasRepository(
                 reducedMotion = bool("reducedMotion", currentSettings.reducedMotion),
                 proximitySensorEnabled = bool("proximitySensorEnabled", currentSettings.proximitySensorEnabled),
                 customVoicemailNumber = str("customVoicemailNumber", currentSettings.customVoicemailNumber),
+                iconShape = AppIconShape.fromPersisted(str("iconShape", currentSettings.iconShape.name)),
                 themeMode = com.aura.phone.core.designsystem.theme.ThemeMode.fromPersisted(map["themeMode"] as? String),
                 callScreenTheme = CallScreenThemeId.fromPersisted(map["callScreenTheme"] as? String),
                 useContactPhotoInCall = bool("useContactPhotoInCall", currentSettings.useContactPhotoInCall),
@@ -265,7 +268,7 @@ class CallExtrasRepository(
             val finalList = clean.ifEmpty { DEFAULT_QUICK_REPLIES }
             val arr = JSONArray()
             finalList.forEach { arr.put(it) }
-            prefs.edit().putString(KEY_QUICK_REPLIES_JSON, arr.toString()).apply()
+            prefs.edit { putString(KEY_QUICK_REPLIES_JSON, arr.toString()) }
             _quickReplies.value = finalList
         }
     }
@@ -275,7 +278,7 @@ class CallExtrasRepository(
             val clean = contactIds.distinct()
             val arr = JSONArray()
             clean.forEach { arr.put(it) }
-            prefs.edit().putString(KEY_FAVORITE_ORDER_JSON, arr.toString()).apply()
+            prefs.edit { putString(KEY_FAVORITE_ORDER_JSON, arr.toString()) }
             _favoriteOrder.value = clean
         }
     }
@@ -407,7 +410,7 @@ class CallExtrasRepository(
                 put("updatedAtMillis", note.updatedAtMillis)
             })
         }
-        prefs.edit().putString(KEY_NOTES_JSON, arr.toString()).apply()
+        prefs.edit { putString(KEY_NOTES_JSON, arr.toString()) }
     }
 
     private fun readSpeedDial(): Map<Char, SpeedDialSlot> {
@@ -433,7 +436,7 @@ class CallExtrasRepository(
                 put("displayName", slot.displayName)
             })
         }
-        prefs.edit().putString(KEY_SPEED_DIAL_JSON, arr.toString()).apply()
+        prefs.edit { putString(KEY_SPEED_DIAL_JSON, arr.toString()) }
     }
 
     private fun readDismissed(): Map<String, Long> {
@@ -457,7 +460,7 @@ class CallExtrasRepository(
                 put("ts", ts)
             })
         }
-        prefs.edit().putString(KEY_DISMISSED_JSON, arr.toString()).apply()
+        prefs.edit { putString(KEY_DISMISSED_JSON, arr.toString()) }
     }
 
     private fun readQuickReplies(): List<String> {

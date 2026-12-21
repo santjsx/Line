@@ -19,6 +19,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <!-- In-App OTA Updates -->
@@ -35,9 +36,22 @@
         android:name="android.hardware.telephony"
         android:required="false" />
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.APP_LOCALE_SETTINGS" />
+            <data android:scheme="package" />
+        </intent>
+    </queries>
+
     <application
         android:name=".AuraApplication"
         android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/line_launcher"
         android:label="@string/app_name"
@@ -55,10 +69,6 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
             
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
 
             <!-- Default Dialer Intent Filters -->
             <intent-filter>
@@ -86,6 +96,436 @@
                 <data android:scheme="tel" />
             </intent-filter>
         </activity>
+
+        <!-- The transient entry finishes before a theme change can disable its alias.
+             Telecom, shortcuts and the running task always use MainActivity directly. -->
+        <activity
+            android:name=".ui.LauncherActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
+
+        <activity-alias
+            android:name="com.aura.phone.launcher.ViceCity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/line_launcher"
+            android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.aura.phone.launcher.OledGradient"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/line_oled_gradient"
+            android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.aura.phone.launcher.ArcticGlow"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/line_arctic_glow"
+            android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.aura.phone.launcher.CherryMist"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/line_cherry_mist"
+            android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.aura.phone.launcher.SunsetCore"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/line_sunset_core"
+            android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.aura.phone.launcher.VioletHaze"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/line_violet_haze"
+            android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.aura.phone.launcher.MidnightShift"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/line_midnight_shift"
+            android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Alternate icon plates. Only one launcher alias is enabled at a time. -->
+        <activity-alias android:name="com.aura.phone.launcher.ViceCityCircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_launcher_circle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.ViceCityRoundedSquare"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_launcher_rounded_square" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.ViceCitySquircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_launcher_squircle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.ViceCityTeardrop"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_launcher_teardrop" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.ViceCityHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_launcher_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.ViceCityRoundedHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_launcher_rounded_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.OledGradientCircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_oled_gradient_circle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.OledGradientRoundedSquare"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_oled_gradient_rounded_square" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.OledGradientSquircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_oled_gradient_squircle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.OledGradientTeardrop"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_oled_gradient_teardrop" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.OledGradientHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_oled_gradient_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.OledGradientRoundedHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_oled_gradient_rounded_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.ArcticGlowCircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_arctic_glow_circle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.ArcticGlowRoundedSquare"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_arctic_glow_rounded_square" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.ArcticGlowSquircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_arctic_glow_squircle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.ArcticGlowTeardrop"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_arctic_glow_teardrop" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.ArcticGlowHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_arctic_glow_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.ArcticGlowRoundedHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_arctic_glow_rounded_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.CherryMistCircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_cherry_mist_circle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.CherryMistRoundedSquare"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_cherry_mist_rounded_square" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.CherryMistSquircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_cherry_mist_squircle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.CherryMistTeardrop"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_cherry_mist_teardrop" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.CherryMistHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_cherry_mist_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.CherryMistRoundedHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_cherry_mist_rounded_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.SunsetCoreCircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_sunset_core_circle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.SunsetCoreRoundedSquare"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_sunset_core_rounded_square" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.SunsetCoreSquircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_sunset_core_squircle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.SunsetCoreTeardrop"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_sunset_core_teardrop" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.SunsetCoreHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_sunset_core_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.SunsetCoreRoundedHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_sunset_core_rounded_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.VioletHazeCircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_violet_haze_circle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.VioletHazeRoundedSquare"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_violet_haze_rounded_square" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.VioletHazeSquircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_violet_haze_squircle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.VioletHazeTeardrop"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_violet_haze_teardrop" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.VioletHazeHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_violet_haze_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.VioletHazeRoundedHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_violet_haze_rounded_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.MidnightShiftCircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_midnight_shift_circle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.MidnightShiftRoundedSquare"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_midnight_shift_rounded_square" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.MidnightShiftSquircle"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_midnight_shift_squircle" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.MidnightShiftTeardrop"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_midnight_shift_teardrop" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.MidnightShiftHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_midnight_shift_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.aura.phone.launcher.MidnightShiftRoundedHexagon"
+            android:enabled="false" android:exported="true"
+            android:icon="@mipmap/line_midnight_shift_rounded_hexagon" android:targetActivity=".ui.LauncherActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Dedicated System-Integrated Call Activity (Lock-screen compatible) -->
         <activity

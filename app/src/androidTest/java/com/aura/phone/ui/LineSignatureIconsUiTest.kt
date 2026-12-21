@@ -41,10 +41,7 @@ class LineSignatureIconsUiTest {
     @OptIn(ExperimentalLayoutApi::class)
     @Test
     fun all81LineSignatureDrawablesRenderCleanlyAcrossDarkAndLightSurfaces() {
-        val iconEntries = R.drawable::class.java.fields
-            .filter { it.name.startsWith("ic_line_") }
-            .sortedBy { it.name }
-            .map { field -> field.name to field.getInt(null) }
+        val iconEntries = signatureIconCatalog()
 
         assertEquals(81, iconEntries.size)
 

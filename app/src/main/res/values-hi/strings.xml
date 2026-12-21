@@ -4,38 +4,13 @@
     <string name="call_notification_channel_desc">चालू टेलीफोन कॉल के लिए सूचनाएं</string>
     <string name="incoming_call_channel_name">इनकमिंग कॉल</string>
     <string name="incoming_call_channel_desc">इनकमिंग कॉल के लिए उच्च प्राथमिकता अलर्ट</string>
-    <string name="missed_call_channel_name">मिस्ड कॉल</string>
-    <string name="missed_call_channel_desc">मिस्ड इनकमिंग कॉल के लिए सूचनाएं</string>
-    <string name="reminders_channel_name">कॉल रिमाइंडर्स</string>
-    <string name="reminders_channel_desc">निर्धारित कॉल बैक के लिए सूचनाएं</string>
     
-    <!-- Navigation Tabs -->
-    <string name="tab_recents">हालिया कॉल</string>
-    <string name="tab_favorites">पसंदीदा</string>
-    <string name="tab_contacts">संपर्क</string>
-    <string name="tab_keypad">कीपैड</string>
-
     <!-- Accessibility Labels -->
     <string name="slide_to_answer">उठाने के लिए स्लाइड करें</string>
     <string name="action_answer">कॉल उठाएं</string>
     <string name="action_decline">कॉल काटें</string>
     <string name="action_end_call">कॉल समाप्त करें</string>
-    <string name="action_mute">माइक म्यूट करें</string>
-    <string name="action_unmute">माइक अनम्यूट करें</string>
-    <string name="action_speaker">स्पीकर चालू करें</string>
-    <string name="action_earpiece">इयरपीस चालू करें</string>
-    <string name="action_bluetooth">ब्लूटूथ ऑडियो उपयोग करें</string>
-    <string name="action_hold">कॉल होल्ड करें</string>
-    <string name="action_unhold">कॉल जारी रखें</string>
-    <string name="action_keypad">कीपैड खोलें</string>
-    <string name="action_back">पीछे</string>
-    <string name="action_delete">अंक हटाएं</string>
     <string name="action_call">कॉल करें</string>
-    <string name="action_message">संदेश</string>
-    <string name="action_block">ब्लॉक करें</string>
-    <string name="action_unblock">अनब्लॉक करें</string>
-    <string name="action_redial">रीडायल</string>
-    <string name="action_done">पूर्ण</string>
     
     <!-- Call States -->
     <string name="call_state_incoming">इनकमिंग कॉल</string>
@@ -43,25 +18,12 @@
     <string name="call_state_connecting">कनेक्ट हो रहा है…</string>
     <string name="call_state_active">कनेक्टेड</string>
     <string name="call_state_on_hold">होल्ड पर है</string>
-    <string name="call_state_disconnected">कॉल समाप्त</string>
-    <string name="call_unknown_caller">अज्ञात कॉलर</string>
-    <string name="call_private_number">निजी नंबर</string>
     
-    <!-- Modules & Settings -->
-    <string name="settings_title">सेटिंग्स</string>
-    <string name="settings_simple_mode">सरल मोड</string>
-    <string name="settings_spam_shield">स्पैम शील्ड</string>
-    <string name="settings_poster_studio">कॉन्टैक्ट पोस्टर स्टूडियो</string>
-    <string name="settings_reminders">कॉल बैक रिमाइंडर्स</string>
-    <string name="settings_tts">वॉयस कॉलर घोषणा</string>
-
     <!-- Onboarding / Permissions -->
     <string name="onboarding_title">बातचीत का नया अनुभव।</string>
-    <string name="onboarding_subtitle">कॉल उठाने और ऑडियो प्रबंधित करने के लिए Line को डिफ़ॉल्ट फ़ोन ऐप अनुमति की आवश्यकता है।</string>
     <string name="btn_set_default">डिफ़ॉल्ट फ़ोन सेट करें</string>
     <string name="btn_continue">जारी रखें</string>
     <string name="status_default_granted">Line आपका डिफ़ॉल्ट फ़ोन ऐप है</string>
-    <string name="status_default_required">कॉल करने और प्राप्त करने के लिए डिफ़ॉल्ट फ़ोन अनुमति आवश्यक है</string>
     <string name="action_place_call">कॉल करें</string>
 
     <!-- Branded Descriptions -->
