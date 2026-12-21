@@ -2,17 +2,9 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { useReducedMotion } from "framer-motion";
 import { PauseIcon, PlayIcon } from "@/components/icons/LineSignatureIcons";
 
-/**
- * Calling Experience Section — Reference F (Orchid Geometric Footage Mask)
- * Frames authentic Android app footage inside a chamfered arch cutout,
- * defers playback until near viewport, pauses offscreen / on hidden tab,
- * and falls back cleanly on `prefers-reduced-motion` or save-data.
- */
 export function CallingExperienceSection() {
-  const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [nearViewport, setNearViewport] = useState(false);
@@ -21,12 +13,13 @@ export function CallingExperienceSection() {
   const [allowMotionVideo, setAllowMotionVideo] = useState(true);
 
   useEffect(() => {
+    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
       .connection;
-    if (reducedMotion || connection?.saveData) {
+    if (prefersReduced || connection?.saveData) {
       setAllowMotionVideo(false);
     }
-  }, [reducedMotion]);
+  }, []);
 
   useEffect(() => {
     const node = containerRef.current;
@@ -95,11 +88,11 @@ export function CallingExperienceSection() {
     <section
       id="calling"
       aria-labelledby="calling-heading"
-      className="border-b border-white/10 bg-[#141019] py-20 sm:py-28"
+      className="border-b border-white/[0.08] bg-[#141019] py-20 sm:py-28"
     >
       <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 sm:px-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
-        <div ref={containerRef} className="relative mx-auto w-[248px] sm:w-[276px]">
-          <div className="overflow-hidden rounded-tl-[3.25rem] rounded-tr-[1.75rem] rounded-b-[2.25rem] border border-white/15 bg-[#201723] shadow-[0_30px_90px_-24px_rgba(0,0,0,0.88)]">
+        <div ref={containerRef} className="relative order-2 mx-auto w-[248px] sm:w-[276px] lg:order-1">
+          <div className="device-frame overflow-hidden">
             {allowMotionVideo ? (
               <video
                 ref={videoRef}
@@ -119,7 +112,7 @@ export function CallingExperienceSection() {
             ) : (
               <Image
                 src="/assets/screenshots/dialpad-t9.webp"
-                alt="Line dialpad T9 matching Maya Lin before placing a native call"
+                alt="Line dialpad T9 matching a contact before placing a native call"
                 width={540}
                 height={1200}
                 loading="lazy"
@@ -134,7 +127,7 @@ export function CallingExperienceSection() {
               onClick={togglePlayback}
               aria-label={playing ? "Pause calling flow recording" : "Play calling flow recording"}
               aria-pressed={!playing}
-              className="absolute bottom-4 right-4 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-[#141019]/90 text-[#F7EFF6] backdrop-blur-sm transition-colors hover:border-[#FFD29C]/50 hover:bg-[#2C2231]"
+              className="btn-tactile-icon absolute bottom-4 right-4 inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-[#141019]/88 text-[#F7EFF6] backdrop-blur-sm hover:border-[#FFD29C]/45 hover:bg-[#271F2E]"
             >
               {playing ? (
                 <PauseIcon className="h-4 w-4" />
@@ -145,28 +138,32 @@ export function CallingExperienceSection() {
           )}
         </div>
 
-        <div>
+        <div className="order-1 lg:order-2">
           <h2
             id="calling-heading"
-            className="text-balance text-3xl font-semibold tracking-tight text-[#F7EFF6] sm:text-4xl lg:text-5xl"
+            className="text-balance text-[clamp(1.875rem,3.2vw,2.75rem)] font-semibold leading-[1.08] tracking-[-0.03em] text-[#F7EFF6]"
           >
             From dialpad tap to live call without clutter.
           </h2>
-          <p className="mt-4 max-w-[48ch] text-pretty text-base leading-relaxed text-[#BDAABD]">
-            Real Android Telecom state transitions keep connecting timers accurate, hand earpiece proximity control to InCallService, and prevent layout jitter across audio route switches.
+          <p className="mt-5 max-w-[46ch] text-pretty text-base text-[#B8A5B8]">
+            Native Android Telecom state keeps connecting timers accurate, delegates proximity wake-lock handling to InCallService, and keeps audio route switches steady.
           </p>
 
-          <dl className="mt-8 grid gap-5 border-t border-white/10 pt-6 sm:grid-cols-2">
+          <dl className="mt-9 grid gap-6 border-t border-white/[0.09] pt-6 sm:grid-cols-2">
             <div>
-              <dt className="text-sm font-medium text-[#F7EFF6]">Lock-screen safe intake</dt>
-              <dd className="mt-1 text-sm text-[#BDAABD]">
-                Requires press-and-hold sliding to answer or decline when locked, plus Simple Mode one-tap controls when preferred.
+              <dt className="text-base font-semibold text-[#F7EFF6]">
+                Lock-screen safe intake
+              </dt>
+              <dd className="mt-1.5 text-sm leading-relaxed text-[#B8A5B8]">
+                Press and hold to answer or decline while locked, with optional one-tap Simple Mode controls.
               </dd>
             </div>
             <div>
-              <dt className="text-sm font-medium text-[#F7EFF6]">Service-owned proximity &amp; routes</dt>
-              <dd className="mt-1 text-sm text-[#BDAABD]">
-                Switches between earpiece, speaker, wired headset, and Bluetooth without dropping active calls or call state.
+              <dt className="text-base font-semibold text-[#F7EFF6]">
+                Steady audio routing
+              </dt>
+              <dd className="mt-1.5 text-sm leading-relaxed text-[#B8A5B8]">
+                Switch between earpiece, speaker, wired headset, and Bluetooth without dropping state or shifting controls.
               </dd>
             </div>
           </dl>

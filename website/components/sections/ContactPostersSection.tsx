@@ -1,9 +1,7 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-
-const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 interface PosterView {
   id: string;
@@ -20,7 +18,7 @@ const POSTER_VIEWS: PosterView[] = [
     label: "Incoming",
     title: "Full-bleed arrival without pocket slips",
     description:
-      "A contact's Sunset Dusk poster fills the lock screen behind Line's press-and-hold handle so incoming calls look intentional without accidental taps.",
+      "A contact's Sunset Dusk poster fills the lock screen behind Line's hold-to-answer handle so incoming calls look intentional without accidental taps.",
     src: "/assets/screenshots/poster-incoming.webp",
     alt: "Line incoming call screen showing Maya Lin Sunset Dusk contact poster and hold handle",
   },
@@ -29,118 +27,123 @@ const POSTER_VIEWS: PosterView[] = [
     label: "Active call",
     title: "Controls tuned to every palette",
     description:
-      "Action chips and typography adapt contrast automatically against bright photos or soft twilight gradients so speaker, mute, and end-call stay clear.",
+      "Action chips and typography adapt contrast automatically against bright photos or twilight gradients so speaker, mute, and end-call stay clear.",
     src: "/assets/screenshots/poster-calling.webp",
     alt: "Line active call screen for Maya Lin with adaptive call controls over contact poster",
   },
   {
     id: "monogram",
-    label: "Monogram default",
-    title: "Calm default when no poster is set",
+    label: "Default",
+    title: "Calm fallback when no poster is set",
     description:
-      "Contacts without a custom poster fall back cleanly to a subtle twilight plum backdrop and letterforms that adapt contrast automatically.",
+      "Contacts without a custom poster fall back cleanly to a subtle twilight plum backdrop and crisp letterforms.",
     src: "/assets/screenshots/calling.webp",
     alt: "Line active call screen for Alice Bennett showing monogram avatar on dark plum canvas",
   },
 ];
 
-/**
- * Contact Posters Section — Reference G (United Carriers)
- * Uses a circular aperture reveal once as it enters view, echoing a contact avatar
- * opening into a full-screen Contact Poster.
- */
 export function ContactPostersSection() {
-  const reducedMotion = useReducedMotion();
   const [selectedId, setSelectedId] = useState<string>("incoming");
-  const current =
-    POSTER_VIEWS.find((v) => v.id === selectedId) ?? POSTER_VIEWS[0];
+  const activeIndex = Math.max(
+    0,
+    POSTER_VIEWS.findIndex((v) => v.id === selectedId),
+  );
+  const current = POSTER_VIEWS[activeIndex] ?? POSTER_VIEWS[0];
+  const count = POSTER_VIEWS.length;
+  const clipLeft = (activeIndex / count) * 100;
+  const clipRight = ((count - 1 - activeIndex) / count) * 100;
 
   return (
     <section
       id="posters"
       aria-labelledby="posters-heading"
-      className="border-b border-white/10 bg-[#18121E] py-20 sm:py-28"
+      className="border-b border-white/[0.08] bg-[#18121E] py-20 sm:py-28"
     >
-      <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 sm:px-8 lg:grid-cols-[0.95fr_1.05fr] lg:gap-16">
-        {/* Circular Reveal Stage */}
-        <div className="flex justify-center lg:order-2 lg:justify-end">
-          <motion.div
-            initial={
-              reducedMotion
-                ? false
-                : { clipPath: "circle(24% at 50% 42%)", opacity: 0.94 }
-            }
-            whileInView={{ clipPath: "circle(88% at 50% 50%)", opacity: 1 }}
-            viewport={{ once: true, amount: 0.15 }}
-            transition={{ duration: 0.62, ease: EASE }}
-            className="w-[248px] overflow-hidden rounded-[2.25rem] border border-white/15 bg-[#201723] shadow-[0_30px_90px_-24px_rgba(0,0,0,0.88)] sm:w-[276px]"
-          >
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.img
-                key={current.id}
-                src={current.src}
-                alt={current.alt}
-                width={540}
-                height={1200}
-                decoding="async"
-                initial={reducedMotion ? false : { opacity: 0.5, scale: 1.02 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={reducedMotion ? undefined : { opacity: 0.5 }}
-                transition={{ duration: 0.35, ease: EASE }}
-                className="aspect-[9/20] h-auto w-full object-cover"
-              />
-            </AnimatePresence>
-          </motion.div>
-        </div>
-
-        {/* Copy & State Switcher */}
-        <div className="lg:order-1">
+      <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
+        <div>
           <h2
             id="posters-heading"
-            className="font-editorial text-balance text-3xl font-normal tracking-tight text-[#F7EFF6] sm:text-5xl"
+            className="font-editorial text-balance text-[clamp(2.2rem,4vw,3.4rem)] font-normal leading-[1.04] tracking-[-0.03em] text-[#F7EFF6]"
           >
             Every caller arrives with character.
           </h2>
-          <p className="mt-4 max-w-[46ch] text-pretty text-base text-[#BDAABD]">
+          <p className="mt-5 max-w-[44ch] text-pretty text-base text-[#B8A5B8]">
             Create a full-screen poster with a photo or gradient. Give the contact a separate avatar with custom colors, a gallery photo, or initials over a photo.
           </p>
 
-          <div
-            role="tablist"
-            aria-label="Contact poster states"
-            className="mt-7 inline-flex flex-wrap gap-1.5 rounded-2xl border border-white/10 bg-[#141019] p-1.5"
-          >
-            {POSTER_VIEWS.map((view) => {
-              const active = view.id === current.id;
-              return (
-                <button
+          {/* GPU-composited clip-path segmented control for instant, interruptible color transition */}
+          <div className="relative mt-8 inline-grid w-full max-w-[360px] grid-cols-3 rounded-full bg-[#141019] p-1 ring-1 ring-white/10">
+            <div role="tablist" aria-label="Contact poster states" className="contents">
+              {POSTER_VIEWS.map((view) => {
+                const active = view.id === current.id;
+                return (
+                  <button
+                    key={view.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setSelectedId(view.id)}
+                    className="link-quiet relative z-10 min-h-10 cursor-pointer rounded-full px-3 text-sm font-medium text-[#B8A5B8] hover:text-[#F7EFF6]"
+                  >
+                    {view.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-1 grid grid-cols-3 rounded-full bg-[#FFD29C]"
+              style={{
+                clipPath: `inset(0 ${clipRight}% 0 ${clipLeft}% round 9999px)`,
+                transition: "clip-path 240ms cubic-bezier(0.23, 1, 0.32, 1)",
+              }}
+            >
+              {POSTER_VIEWS.map((view) => (
+                <span
                   key={view.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setSelectedId(view.id)}
-                  className={`relative min-h-10 rounded-xl px-4 text-sm font-medium transition-colors duration-200 ${
-                    active ? "text-[#141019]" : "text-[#BDAABD] hover:text-[#F7EFF6]"
-                  }`}
+                  className="inline-flex min-h-10 items-center justify-center px-3 text-sm font-semibold text-[#141019]"
                 >
-                  {active && (
-                    <motion.span
-                      layoutId="poster-tab-pill"
-                      transition={{ duration: 0.32, ease: EASE }}
-                      className="absolute inset-0 rounded-xl bg-[#FFD29C]"
-                    />
-                  )}
-                  <span className="relative z-10">{view.label}</span>
-                </button>
-              );
-            })}
+                  {view.label}
+                </span>
+              ))}
+            </div>
           </div>
 
-          <div className="mt-6 border-t border-white/10 pt-5">
-            <h3 className="text-lg font-medium text-[#F7EFF6]">{current.title}</h3>
-            <p className="mt-1.5 max-w-[46ch] text-sm leading-relaxed text-[#BDAABD]">
+          <div className="mt-7 max-w-[44ch] border-t border-white/[0.09] pt-5">
+            <h3 className="text-base font-semibold text-[#F7EFF6]">
+              {current.title}
+            </h3>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#B8A5B8]">
               {current.description}
             </p>
+          </div>
+        </div>
+
+        <div className="flex justify-center lg:justify-end">
+          <div className="device-frame relative w-[248px] overflow-hidden sm:w-[276px]">
+            <div className="relative aspect-[9/20] w-full">
+              {POSTER_VIEWS.map((view) => {
+                const active = view.id === current.id;
+                return (
+                  <Image
+                    key={view.id}
+                    src={view.src}
+                    alt={view.alt}
+                    fill
+                    sizes="(max-width: 640px) 256px, 288px"
+                    aria-hidden={!active}
+                    className={`object-cover ${
+                      active ? "opacity-100 scale-100" : "pointer-events-none opacity-0 scale-[1.015]"
+                    }`}
+                    style={{
+                      transition:
+                        "opacity 260ms cubic-bezier(0.23, 1, 0.32, 1), transform 320ms cubic-bezier(0.23, 1, 0.32, 1)",
+                    }}
+                  />
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>

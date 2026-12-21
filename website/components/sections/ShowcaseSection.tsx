@@ -2,10 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
 import { CloseIcon } from "@/components/icons/LineSignatureIcons";
-
-const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 interface ShowcaseItem {
   id: string;
@@ -15,8 +12,6 @@ interface ShowcaseItem {
   alt: string;
   width: number;
   height: number;
-  expandReveal?: boolean;
-  offsetClass?: string;
 }
 
 const ITEMS: ShowcaseItem[] = [
@@ -24,40 +19,35 @@ const ITEMS: ShowcaseItem[] = [
     id: "recent",
     title: "Grouped call history",
     subtitle:
-      "Consecutive calls combine by day and contact with clear mint, lavender, and coral signatures.",
+      "Consecutive calls fold cleanly by day and caller with subtle directional marks.",
     src: "/assets/screenshots/recent.webp",
-    alt: "Line Recents screen with grouped call history and calm floating navigation",
+    alt: "Line Recents screen with grouped call history and floating navigation",
     width: 540,
     height: 1200,
-    offsetClass: "md:mt-10",
   },
   {
     id: "dialpad",
     title: "Fixed-geometry T9 keypad",
     subtitle:
-      "Type numbers or letters without the 12-key grid shifting, with instant SIM selection right beside the call bar.",
+      "Match names or numbers without shifting, with inline SIM switching.",
     src: "/assets/screenshots/dialpad-t9.webp",
-    alt: "Line dialpad keypad showing live Maya Lin T9 contact match above fixed keypad",
+    alt: "Line dialpad keypad showing live T9 contact match above the 12-key grid",
     width: 540,
     height: 1200,
-    expandReveal: true,
-    offsetClass: "",
   },
   {
     id: "contacts",
-    title: "Favorites & A–Z scrubber",
+    title: "Favorites and quick index",
     subtitle:
-      "Pin close people on the Favorites shelf and scrub straight down your contact index.",
+      "Keep frequent people pinned above and scrub directly down your A to Z contact list.",
     src: "/assets/screenshots/contacts.webp",
-    alt: "Line Contacts view showing starred Favorites card strip and alphabetical scrubber",
+    alt: "Line Contacts view showing Favorites cards and alphabetical scrubber",
     width: 540,
     height: 1200,
-    offsetClass: "md:mt-16",
   },
 ];
 
 export function ShowcaseSection() {
-  const reducedMotion = useReducedMotion();
   const [active, setActive] = useState<ShowcaseItem | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -82,24 +72,27 @@ export function ShowcaseSection() {
     <section
       id="showcase"
       aria-labelledby="showcase-heading"
-      className="border-b border-white/10 bg-[#141019] py-20 sm:py-28"
+      className="border-b border-white/[0.08] bg-[#141019] py-20 sm:py-28"
     >
       <div className="mx-auto max-w-6xl px-5 sm:px-8">
-        <div className="grid gap-6 md:grid-cols-[1fr_1fr] md:items-end">
+        <div className="grid gap-4 md:grid-cols-2 md:items-end md:gap-12">
           <h2
             id="showcase-heading"
-            className="text-balance text-3xl font-semibold tracking-tight text-[#F7EFF6] sm:text-4xl lg:text-5xl"
+            className="text-balance text-[clamp(1.875rem,3.2vw,2.75rem)] font-semibold leading-[1.08] tracking-[-0.03em] text-[#F7EFF6]"
           >
             Built around real calls.
           </h2>
-          <p className="max-w-[46ch] text-pretty text-base text-[#BDAABD]">
-            Everyday screens remain quiet, legible, and uncluttered, reserving expressive artwork and typography for live conversations.
+          <p className="max-w-[44ch] text-pretty text-base text-[#B8A5B8]">
+            Everyday screens stay calm and legible, saving expressive artwork and type for live conversations.
           </p>
         </div>
 
         <div className="mt-14 grid gap-10 md:grid-cols-3 md:gap-8">
-          {ITEMS.map((item) => {
-            const mediaContent = (
+          {ITEMS.map((item) => (
+            <figure
+              key={item.id}
+              className="mx-auto flex w-full max-w-[280px] flex-col md:mx-0 md:max-w-none"
+            >
               <button
                 type="button"
                 onClick={(e) => {
@@ -107,44 +100,27 @@ export function ShowcaseSection() {
                   setActive(item);
                 }}
                 aria-label={`Inspect ${item.title} screenshot`}
-                className="group block w-full cursor-zoom-in overflow-hidden rounded-[2rem] border border-white/12 bg-[#201723] text-left transition-colors duration-300 hover:border-[#FFD29C]/40"
+                className="showcase-frame device-frame block w-full cursor-zoom-in overflow-hidden text-left"
               >
                 <Image
                   src={item.src}
                   alt={item.alt}
                   width={item.width}
                   height={item.height}
-                  className="aspect-[9/20] h-auto w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.015]"
+                  className="showcase-img aspect-[9/20] h-auto w-full object-cover"
                 />
               </button>
-            );
 
-            return (
-              <figure key={item.id} className={item.offsetClass}>
-                {item.expandReveal && !reducedMotion ? (
-                  <motion.div
-                    initial={{ clipPath: "inset(16% 14% 16% 14% round 2rem)", scale: 0.96 }}
-                    whileInView={{ clipPath: "inset(0% 0% 0% 0% round 2rem)", scale: 1 }}
-                    viewport={{ once: true, amount: 0.25 }}
-                    transition={{ duration: 0.72, ease: EASE }}
-                  >
-                    {mediaContent}
-                  </motion.div>
-                ) : (
-                  mediaContent
-                )}
-
-                <figcaption className="mt-4">
-                  <h3 className="text-lg font-medium tracking-tight text-[#F7EFF6]">
-                    {item.title}
-                  </h3>
-                  <p className="mt-1 text-sm leading-relaxed text-[#BDAABD]">
-                    {item.subtitle}
-                  </p>
-                </figcaption>
-              </figure>
-            );
-          })}
+              <figcaption className="mt-5">
+                <h3 className="text-base font-semibold tracking-[-0.01em] text-[#F7EFF6]">
+                  {item.title}
+                </h3>
+                <p className="mt-1.5 max-w-[38ch] text-sm leading-relaxed text-[#B8A5B8]">
+                  {item.subtitle}
+                </p>
+              </figcaption>
+            </figure>
+          ))}
         </div>
       </div>
 
@@ -158,19 +134,22 @@ export function ShowcaseSection() {
           if (e.target === dialogRef.current) closeModal();
         }}
         aria-labelledby="lightbox-heading"
-        className="m-auto w-[min(92vw,420px)] rounded-3xl border border-white/15 bg-[#141019] p-4 text-[#F7EFF6] backdrop:bg-[#09070C]/85 backdrop:backdrop-blur-md"
+        className="m-auto w-[min(92vw,420px)] rounded-[2rem] border border-white/12 bg-[#141019] p-4 text-[#F7EFF6] backdrop:bg-[#09070C]/85 backdrop:backdrop-blur-md"
       >
         {active && (
           <div>
             <div className="mb-3 flex items-center justify-between gap-3">
-              <h3 id="lightbox-heading" className="text-base font-medium text-[#F7EFF6]">
+              <h3
+                id="lightbox-heading"
+                className="text-base font-semibold text-[#F7EFF6]"
+              >
                 {active.title}
               </h3>
               <button
                 type="button"
                 onClick={closeModal}
                 aria-label="Close preview"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/12 bg-[#201723] text-[#F7EFF6] hover:border-[#FFD29C]/40"
+                className="btn-tactile-icon inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/12 bg-[#1C1622] text-[#F7EFF6] hover:border-[#FFD29C]/40"
               >
                 <CloseIcon className="h-4 w-4" />
               </button>
@@ -180,7 +159,7 @@ export function ShowcaseSection() {
               alt={active.alt}
               width={active.width}
               height={active.height}
-              className="aspect-[9/20] h-auto max-h-[76dvh] w-full rounded-2xl bg-[#201723] object-contain"
+              className="aspect-[9/20] h-auto max-h-[76dvh] w-full rounded-[1.5rem] bg-[#1C1622] object-contain"
             />
           </div>
         )}

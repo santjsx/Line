@@ -27,8 +27,8 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   metadataBase: new URL(LINE_RELEASE.siteUrl),
   title: {
-    default: "Line — Native Android Dialer",
-    template: "%s — Line",
+    default: "Line: Native Android Dialer",
+    template: "%s | Line",
   },
   description:
     "Line is a native Android dialer with custom contact posters, lock-screen safe call controls, dual-SIM routing, and on-device call screening.",
@@ -43,7 +43,7 @@ export const metadata: Metadata = {
     type: "website",
     url: LINE_RELEASE.siteUrl,
     siteName: "Line",
-    title: "Line — Make every call personal.",
+    title: "Line: Make every call personal.",
     description:
       "A native Android dialer with custom contact posters, fast T9 search, dual-SIM routing, and private on-device screening.",
     images: [
@@ -57,7 +57,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Line — Make every call personal.",
+    title: "Line: Make every call personal.",
     description:
       "A native Android dialer with custom contact posters and thoughtful calling controls.",
     images: ["/assets/screenshots/calling.webp"],
