@@ -1,5 +1,6 @@
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { HeroSection } from "@/components/hero/HeroSection";
+import { ThemesSection } from "@/components/sections/ThemesSection";
 import { ShowcaseSection } from "@/components/sections/ShowcaseSection";
 import { ContactPostersSection } from "@/components/sections/ContactPostersSection";
 import { CallingExperienceSection } from "@/components/sections/CallingExperienceSection";
@@ -20,6 +21,7 @@ export default function HomePage() {
 
       <main id="main-content">
         <HeroSection />
+        <ThemesSection />
         <ShowcaseSection />
         <ContactPostersSection />
         <CallingExperienceSection />

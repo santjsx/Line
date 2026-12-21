@@ -18,7 +18,25 @@
 
 ## What's new in v1.0.15
 
-Choose from five new OLED gradients in **Settings → Theme**. The splash screen and launcher icon follow your theme. Preview seven shapes in **Settings → App icon shape** and keep your favorite when switching themes.
+Five new OLED gradients join GTA VI and OLED – Gradient. Mix any theme with one of seven launcher icon shapes.
+
+[Try all 49 combinations on the website](https://get-line.pages.dev/#themes)
+
+## Themes
+
+Choose **Settings → Theme** to change the dialer, splash screen, and launcher colors. GTA VI is the default. The other six themes pair true-black backgrounds with gradient accents.
+
+| GTA VI | OLED – Gradient | Arctic Glow | Cherry Mist | Sunset Core | Violet Haze | Midnight Shift |
+|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| <img src="website/public/assets/themes/vice-city.webp" alt="GTA VI" width="116" /> | <img src="website/public/assets/themes/oled-gradient.webp" alt="OLED – Gradient" width="116" /> | <img src="website/public/assets/themes/arctic-glow.webp" alt="Arctic Glow" width="116" /> | <img src="website/public/assets/themes/cherry-mist.webp" alt="Cherry Mist" width="116" /> | <img src="website/public/assets/themes/sunset-core.webp" alt="Sunset Core" width="116" /> | <img src="website/public/assets/themes/violet-haze.webp" alt="Violet Haze" width="116" /> | <img src="website/public/assets/themes/midnight-shift.webp" alt="Midnight Shift" width="116" /> |
+
+## App icon shapes
+
+Go to **Settings → App icon shape**, preview a shape, and tap **Apply**. Your selection stays in place when you switch themes. The icons below use Arctic Glow. Your launcher may adjust the outer edge.
+
+| System default | Circle | Rounded square | Squircle | Teardrop | Hexagon | Rounded hexagon |
+|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| <img src="website/public/assets/themes/arctic-glow-system-default.webp" alt="System default" width="72" /> | <img src="website/public/assets/themes/arctic-glow-circle.webp" alt="Circle" width="72" /> | <img src="website/public/assets/themes/arctic-glow-rounded-square.webp" alt="Rounded square" width="72" /> | <img src="website/public/assets/themes/arctic-glow-squircle.webp" alt="Squircle" width="72" /> | <img src="website/public/assets/themes/arctic-glow-teardrop.webp" alt="Teardrop" width="72" /> | <img src="website/public/assets/themes/arctic-glow-hexagon.webp" alt="Hexagon" width="72" /> | <img src="website/public/assets/themes/arctic-glow-rounded-hexagon.webp" alt="Rounded hexagon" width="72" /> |
 
 ## Features
 

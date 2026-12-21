@@ -22,7 +22,7 @@ export function HeroSection() {
         </h1>
 
         <p className="hero-enter-copy mt-5 max-w-[42ch] text-pretty text-base leading-relaxed text-[#B8A5B8]">
-          A native Android dialer with custom contact posters, steady T9 dialing, and safe call controls.
+          A native Android dialer with seven themes, custom contact posters, and fast T9 search.
         </p>
 
         <div className="hero-enter-action mt-7 flex flex-col items-center gap-3">
