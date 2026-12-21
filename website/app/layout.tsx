@@ -1,18 +1,20 @@
 import type { Metadata, Viewport } from "next";
-import { Bodoni_Moda, Manrope } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { LINE_RELEASE } from "@/lib/release";
 
-const manrope = Manrope({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+const manrope = localFont({
+  src: "./fonts/manrope-latin.woff2",
+  weight: "400 700",
+  style: "normal",
   variable: "--font-manrope",
   display: "swap",
 });
 
-const bodoniModa = Bodoni_Moda({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+const bodoniModa = localFont({
+  src: "./fonts/bodoni-moda-latin.woff2",
+  weight: "400 600",
+  style: "normal",
   variable: "--font-display-serif",
   display: "swap",
 });
