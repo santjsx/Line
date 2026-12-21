@@ -31,7 +31,7 @@ const ITEMS: ShowcaseItem[] = [
     subtitle:
       "Match names or numbers without shifting, with inline SIM switching.",
     src: "/assets/screenshots/dialpad-t9.webp",
-    alt: "Line dialpad keypad showing live T9 contact match above the 12-key grid",
+    alt: "Line dialpad keypad showing live Priya Deshmukh T9 contact match above the 12-key grid",
     width: 540,
     height: 1200,
   },

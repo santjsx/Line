@@ -18,9 +18,9 @@ const POSTER_VIEWS: PosterView[] = [
     label: "Incoming",
     title: "Full-bleed arrival without pocket slips",
     description:
-      "A contact's Sunset Dusk poster fills the lock screen behind Line's hold-to-answer handle so incoming calls look intentional without accidental taps.",
+      "A contact's custom poster fills the lock screen behind Line's clean incoming call controls so arrivals look intentional without accidental taps.",
     src: "/assets/screenshots/poster-incoming.webp",
-    alt: "Line incoming call screen showing Maya Lin Sunset Dusk contact poster and hold handle",
+    alt: "Line incoming call screen showing Aarav Sharma contact poster on Jio 5G",
   },
   {
     id: "calling",
@@ -29,16 +29,16 @@ const POSTER_VIEWS: PosterView[] = [
     description:
       "Action chips and typography adapt contrast automatically against bright photos or twilight gradients so speaker, mute, and end-call stay clear.",
     src: "/assets/screenshots/poster-calling.webp",
-    alt: "Line active call screen for Maya Lin with adaptive call controls over contact poster",
+    alt: "Line active call screen for Aarav Sharma with adaptive call controls over contact poster",
   },
   {
     id: "monogram",
     label: "Default",
     title: "Calm fallback when no poster is set",
     description:
-      "Contacts without a custom poster fall back cleanly to a subtle twilight plum backdrop and crisp letterforms.",
-    src: "/assets/screenshots/calling.webp",
-    alt: "Line active call screen for Alice Bennett showing monogram avatar on dark plum canvas",
+      "Contacts without a custom poster fall back cleanly to a compact monogram avatar on a dark plum canvas.",
+    src: "/assets/screenshots/incoming.webp",
+    alt: "Line incoming call screen for Ananya Iyer showing monogram avatar on dark plum canvas",
   },
 ];
 

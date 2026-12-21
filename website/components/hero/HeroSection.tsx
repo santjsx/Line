@@ -42,7 +42,7 @@ export function HeroSection() {
           <div className="device-frame overflow-hidden">
             <Image
               src="/assets/screenshots/poster-calling.webp"
-              alt="Line active call screen showing Maya Lin contact poster with adaptive dark controls"
+              alt="Line active call screen showing Aarav Sharma contact poster with adaptive dark controls"
               width={540}
               height={1200}
               priority
