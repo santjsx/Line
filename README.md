@@ -4,8 +4,8 @@
   <p>A native Android dialer with custom contact posters and a distinctive Vice City-inspired interface.</p>
   <p>
     <a href="https://get-line.pages.dev">Website</a> ·
-    <a href="https://github.com/santjsx/Line/releases/download/v1.0.14/Line-v1.0.14.apk">Download APK (v1.0.14)</a> ·
-    <a href="https://github.com/santjsx/Line/releases/tag/v1.0.14">Release notes</a>
+    <a href="https://github.com/santjsx/Line/releases/download/v1.0.15/Line-v1.0.15.apk">Download APK (v1.0.15)</a> ·
+    <a href="https://github.com/santjsx/Line/releases/tag/v1.0.15">Release notes</a>
   </p>
 </div>
 
@@ -16,9 +16,9 @@
   <img src="docs/assets/screenshots/calling.webp" alt="Active call screen" width="205" />
 </p>
 
-## What's new in v1.0.14
+## What's new in v1.0.15
 
-Choose **Settings → Theme → OLED – Gradient** for true-black backgrounds and gradient accents across Line. GTA VI remains the default. Line remembers your choice when you reopen the app.
+Choose from five new OLED gradients in **Settings → Theme**. The splash screen and launcher icon follow your theme. Preview seven shapes in **Settings → App icon shape** and keep your favorite when switching themes.
 
 ## Features
 
@@ -26,7 +26,7 @@ Choose **Settings → Theme → OLED – Gradient** for true-black backgrounds a
 - Personalized photo and gradient contact posters with automatic text contrast adaptation
 - Fast call log grouping, Unicode-aware T9 search, favorites cards, and speed dial
 - On-device call screening combining system blocklists and trusted contact rules
-- GTA VI and OLED – Gradient themes with custom icons and carrier SIM badges
+- GTA VI, OLED – Gradient, and five more OLED themes with matching launcher icons and splash screens
 
 Kotlin · Jetpack Compose · Android Telecom · Material 3
 
