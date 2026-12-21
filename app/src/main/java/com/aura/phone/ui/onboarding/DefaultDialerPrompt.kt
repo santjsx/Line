@@ -1,5 +1,6 @@
 package com.aura.phone.ui.onboarding
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,7 +32,6 @@ import com.aura.phone.core.designsystem.components.LineIcon
 import com.aura.phone.core.designsystem.theme.EditorialSerifFamily
 import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import com.aura.phone.core.designsystem.theme.NeutralSansFamily
-import com.aura.phone.core.designsystem.theme.ViceGradients
 
 @Composable
 fun DefaultDialerPrompt(
@@ -71,7 +71,7 @@ fun DefaultDialerPrompt(
                     text = if (isDefaultDialer) "Default Phone active" else stringResource(R.string.onboarding_title),
                     fontFamily = EditorialSerifFamily,
                     fontSize = 18.sp,
-                    color = palette.primaryText
+                    style = accentStyle(palette.primaryText)
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(

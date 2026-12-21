@@ -1,5 +1,6 @@
 package com.aura.phone.ui.spam
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -284,7 +285,7 @@ fun SpamShieldScreen(
             onDismissRequest = { showUnknownRuleWarning = false },
             containerColor = palette.bottomSheet,
             title = {
-                Text("Block all unsaved numbers?", fontFamily = EditorialSerifFamily, color = palette.primaryText)
+                Text("Block all unsaved numbers?", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText))
             },
             text = {
                 Text(
@@ -374,7 +375,7 @@ fun SpamShieldScreen(
         AlertDialog(
             onDismissRequest = { showClearLogsDialog = false },
             containerColor = palette.bottomSheet,
-            title = { Text("Clear blocked call history?", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Clear blocked call history?", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = { Text("Remove all locally recorded screening log entries.", fontFamily = NeutralSansFamily, color = palette.secondaryText) },
             confirmButton = {
                 TextButton(onClick = {
@@ -398,7 +399,7 @@ fun SpamShieldScreen(
         AlertDialog(
             onDismissRequest = { showClearDataDialog = false },
             containerColor = palette.bottomSheet,
-            title = { Text("Clear local reputation data?", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Clear local reputation data?", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Text(
                     "Deletes cached spam classifications and screening logs stored on this device. Your manual blocklist and trusted numbers stay intact.",
@@ -478,7 +479,7 @@ private fun SpamMainSettingsPage(
                     fontFamily = EditorialSerifFamily,
                     fontSize = 34.sp,
                     lineHeight = 40.sp,
-                    color = palette.primaryText
+                    style = accentStyle(palette.primaryText)
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -611,7 +612,7 @@ private fun SpamMainSettingsPage(
                                     fontFamily = NeutralSansFamily,
                                     fontSize = 15.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = palette.primaryText
+                                    style = accentStyle(palette.primaryText, enabled = selected)
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
@@ -843,7 +844,7 @@ private fun BlockedCallHistoryPage(
                 verticalAlignment = Alignment.Bottom
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Blocked calls", fontFamily = EditorialSerifFamily, fontSize = 32.sp, color = palette.primaryText)
+                    Text("Blocked calls", fontFamily = EditorialSerifFamily, fontSize = 32.sp, style = accentStyle(palette.primaryText))
                     Text("Transparent local screening log & false-positive recovery", fontFamily = NeutralSansFamily, fontSize = 12.5.sp, color = palette.secondaryText)
                 }
                 if (logs.isNotEmpty()) {
@@ -909,7 +910,7 @@ private fun BlockedCallHistoryPage(
         AlertDialog(
             onDismissRequest = { correctionTarget = null },
             containerColor = palette.bottomSheet,
-            title = { Text("Mark as not spam?", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Mark as not spam?", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Text(
                     "Remove local spam classification and any active local block for ${entry.number}. You can also add this number to your trusted allowlist.",
@@ -965,7 +966,7 @@ private fun BlockedNumbersManagePage(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "bn_hdr") {
-            Text("Blocked numbers", fontFamily = EditorialSerifFamily, fontSize = 32.sp, color = palette.primaryText)
+            Text("Blocked numbers", fontFamily = EditorialSerifFamily, fontSize = 32.sp, style = accentStyle(palette.primaryText))
         }
         item(key = "bn_search") {
             MonochromeSearchField(query = query, onQueryChange = { query = it }, placeholder = "Search blocked numbers")
@@ -1031,7 +1032,7 @@ private fun TrustedNumbersManagePage(
     ) {
         item(key = "tn_hdr") {
             Column {
-                Text("Trusted numbers", fontFamily = EditorialSerifFamily, fontSize = 32.sp, color = palette.primaryText)
+                Text("Trusted numbers", fontFamily = EditorialSerifFamily, fontSize = 32.sp, style = accentStyle(palette.primaryText))
                 Text("Numbers in your allowlist bypass automatic spam filtering", fontFamily = NeutralSansFamily, fontSize = 12.5.sp, color = palette.secondaryText)
             }
         }
@@ -1130,7 +1131,7 @@ private fun PolicyToggleRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(title, fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                Text(title, fontFamily = NeutralSansFamily, fontSize = 15.sp, style = accentStyle(palette.primaryText, enabled = checked))
                 Spacer(Modifier.height(2.dp))
                 Text(subtitle, fontFamily = NeutralSansFamily, fontSize = 12.sp, color = palette.secondaryText)
             }
@@ -1270,7 +1271,7 @@ private fun AddPhoneRuleDialog(
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         containerColor = palette.bottomSheet,
-        title = { Text(title, fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+        title = { Text(title, fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
         text = {
             Column(
                 modifier = Modifier.imePadding(),

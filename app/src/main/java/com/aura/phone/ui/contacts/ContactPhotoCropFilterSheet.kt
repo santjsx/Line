@@ -1,5 +1,6 @@
 package com.aura.phone.ui.contacts
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -326,7 +327,7 @@ fun ContactPhotoCropFilterSheet(
             fontFamily = NeutralSansFamily,
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
-            color = palette.primaryText,
+            style = accentStyle(palette.primaryText),
             modifier = Modifier.padding(horizontal = 4.dp)
         )
         Spacer(Modifier.height(10.dp))
@@ -379,7 +380,7 @@ fun ContactPhotoCropFilterSheet(
                         fontFamily = NeutralSansFamily,
                         fontSize = 12.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) palette.characterPink else palette.primaryText,
+                        style = accentStyle(if (isSelected) palette.characterPink else palette.primaryText, enabled = isSelected),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

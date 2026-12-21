@@ -1,5 +1,6 @@
 package com.aura.phone.core.designsystem.components
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -197,7 +198,7 @@ fun NumberActionSheet(
                 text = title.ifBlank { cleanNumber.ifBlank { "Number options" } },
                 fontFamily = EditorialSerifFamily,
                 fontSize = 24.sp,
-                color = palette.primaryText,
+                style = accentStyle(palette.primaryText, enabled = title.isNotBlank() && title != cleanNumber),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -278,7 +279,7 @@ fun BlockOrReportDialog(
             Text(
                 text = "Block or report $targetLabel?",
                 fontFamily = EditorialSerifFamily,
-                color = palette.primaryText
+                style = accentStyle(palette.primaryText)
             )
         },
         text = {
@@ -317,7 +318,7 @@ fun BlockOrReportDialog(
                         fontFamily = NeutralSansFamily,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = palette.primaryText
+                        style = accentStyle(palette.primaryText, enabled = reportAsSpam)
                     )
                 }
 

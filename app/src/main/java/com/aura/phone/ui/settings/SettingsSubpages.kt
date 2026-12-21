@@ -1,5 +1,6 @@
 package com.aura.phone.ui.settings
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -190,7 +191,7 @@ internal fun SettingsSubpageHost(
                         fontSize = 28.sp,
                         lineHeight = 32.sp,
                         letterSpacing = (-0.5).sp,
-                        color = palette.primaryText,
+                        style = accentStyle(palette.primaryText),
                         modifier = Modifier.padding(bottom = 4.dp)
                     )
                 }
@@ -319,7 +320,7 @@ internal fun SettingsSubpageHost(
                                     onClick = { scope.launch { settingsRepository.setOnContactClickAction(action) } }
                                 ) {
                                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text(action.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                                        Text(action.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, style = accentStyle(palette.primaryText, enabled = settings.onContactClickAction == action))
                                         if (settings.onContactClickAction == action) {
                                             LineIcon(R.drawable.ic_line_check, contentDescription = "Selected", tint = palette.primaryText, modifier = Modifier.size(18.dp))
                                         }
@@ -339,7 +340,7 @@ internal fun SettingsSubpageHost(
                                     onClick = { scope.launch { settingsRepository.setContactNameFormat(fmt) } }
                                 ) {
                                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text(fmt.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                                        Text(fmt.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, style = accentStyle(palette.primaryText, enabled = settings.contactNameFormat == fmt))
                                         if (settings.contactNameFormat == fmt) {
                                             LineIcon(R.drawable.ic_line_check, contentDescription = "Selected", tint = palette.primaryText, modifier = Modifier.size(18.dp))
                                         }
@@ -362,7 +363,7 @@ internal fun SettingsSubpageHost(
                                         onClick = { scope.launch { settingsRepository.setDefaultContactAccount(acc.name, acc.type) } }
                                     ) {
                                         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text(acc.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText, modifier = Modifier.weight(1f))
+                                            Text(acc.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, style = accentStyle(palette.primaryText, enabled = isSelected), modifier = Modifier.weight(1f))
                                             if (isSelected) {
                                                 LineIcon(R.drawable.ic_line_check, contentDescription = "Selected", tint = palette.primaryText, modifier = Modifier.size(18.dp))
                                             }
@@ -400,7 +401,7 @@ internal fun SettingsSubpageHost(
                                 ) {
                                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
-                                            Text(mode.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                                            Text(mode.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, style = accentStyle(palette.primaryText, enabled = settings.recentsLayoutMode == mode))
                                             Text(
                                                 if (mode == RecentsLayoutMode.CLASSIC) "5-tab bar with Favourites & Voicemail" else "3-tab bar with Favourite Poster carousel",
                                                 fontFamily = NeutralSansFamily,
@@ -530,7 +531,7 @@ internal fun SettingsSubpageHost(
                             AlertDialog(
                                 onDismissRequest = { showMyInfoDialog = false },
                                 containerColor = palette.bottomSheet,
-                                title = { Text("Choose My Info contact", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+                                title = { Text("Choose My Info contact", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
                                 text = {
                                     LazyColumn(modifier = Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         item {
@@ -539,7 +540,7 @@ internal fun SettingsSubpageHost(
                                                 showMyInfoDialog = false
                                             }) {
                                                 Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text("Automatic (Device Me Profile)", fontFamily = NeutralSansFamily, color = palette.primaryText)
+                                                    Text("Automatic (Device Me Profile)", fontFamily = NeutralSansFamily, style = accentStyle(palette.primaryText, enabled = settings.myInfoContactId == null))
                                                     if (settings.myInfoContactId == null) LineIcon(R.drawable.ic_line_check, contentDescription = null, tint = palette.characterPink, modifier = Modifier.size(16.dp))
                                                 }
                                             }
@@ -550,7 +551,7 @@ internal fun SettingsSubpageHost(
                                                 showMyInfoDialog = false
                                             }) {
                                                 Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text(c.displayName, fontFamily = NeutralSansFamily, color = palette.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(c.displayName, fontFamily = NeutralSansFamily, style = accentStyle(palette.primaryText, enabled = settings.myInfoContactId == c.id), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     if (settings.myInfoContactId == c.id) LineIcon(R.drawable.ic_line_check, contentDescription = null, tint = palette.characterPink, modifier = Modifier.size(16.dp))
                                                 }
                                             }
@@ -568,7 +569,7 @@ internal fun SettingsSubpageHost(
                             AlertDialog(
                                 onDismissRequest = { showSimImportDialog = false },
                                 containerColor = palette.bottomSheet,
-                                title = { Text("Import SIM contacts to", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+                                title = { Text("Import SIM contacts to", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
                                 text = {
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         importTargets.forEachIndexed { idx, acc ->
@@ -674,7 +675,7 @@ internal fun SettingsSubpageHost(
                                     onClick = { scope.launch { settingsRepository.setDefaultStartTab(tab) } }
                                 ) {
                                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text(tab.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                                        Text(tab.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, style = accentStyle(palette.primaryText, enabled = settings.defaultStartTab == tab))
                                         if (settings.defaultStartTab == tab) {
                                             LineIcon(R.drawable.ic_line_check, contentDescription = "Selected", tint = palette.primaryText, modifier = Modifier.size(18.dp))
                                         }
@@ -726,7 +727,7 @@ internal fun SettingsSubpageHost(
                                     ) {
                                         LineIcon(R.drawable.ic_line_sim, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.width(14.dp))
-                                        Text("Ask or use system default", fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText, modifier = Modifier.weight(1f))
+                                        Text("Ask or use system default", fontFamily = NeutralSansFamily, fontSize = 15.sp, style = accentStyle(palette.primaryText, enabled = settings.defaultSimId == null), modifier = Modifier.weight(1f))
                                         if (settings.defaultSimId == null) {
                                             LineIcon(R.drawable.ic_line_check, contentDescription = "Selected", tint = palette.primaryText, modifier = Modifier.size(18.dp))
                                         }
@@ -744,7 +745,7 @@ internal fun SettingsSubpageHost(
                                         ) {
                                             LineIcon(R.drawable.ic_line_sim, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(20.dp))
                                             Spacer(Modifier.width(14.dp))
-                                            Text(sim.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText, modifier = Modifier.weight(1f))
+                                            Text(sim.label, fontFamily = NeutralSansFamily, fontSize = 15.sp, style = accentStyle(palette.primaryText, enabled = settings.defaultSimId == sim.id), modifier = Modifier.weight(1f))
                                             if (settings.defaultSimId == sim.id) {
                                                 LineIcon(R.drawable.ic_line_check, contentDescription = "Selected", tint = palette.primaryText, modifier = Modifier.size(18.dp))
                                             }
@@ -906,7 +907,7 @@ internal fun SettingsSubpageHost(
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 28.sp,
                                 lineHeight = 32.sp,
-                                color = palette.primaryText
+                                style = accentStyle(palette.primaryText)
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -1103,7 +1104,7 @@ internal fun SettingsSubpageHost(
                                 onDismissRequest = { showLicensesDialog = false },
                                 containerColor = palette.bottomSheet,
                                 title = {
-                                    Text("Open-source licenses", fontFamily = EditorialSerifFamily, color = palette.primaryText)
+                                    Text("Open-source licenses", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText))
                                 },
                                 text = {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1180,7 +1181,7 @@ private fun SubpageToggleRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(title, fontFamily = NeutralSansFamily, fontSize = 15.sp, color = palette.primaryText)
+                Text(title, fontFamily = NeutralSansFamily, fontSize = 15.sp, style = accentStyle(palette.primaryText, enabled = checked))
                 Spacer(Modifier.height(2.dp))
                 Text(subtitle, fontFamily = NeutralSansFamily, fontSize = 12.sp, color = palette.secondaryText)
             }
@@ -1226,7 +1227,7 @@ private fun SpeedDialSection(app: AuraApplication) {
                             .background(palette.secondarySurface),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(digit.toString(), fontFamily = EditorialSerifFamily, fontSize = 18.sp, color = palette.primaryText)
+                        Text(digit.toString(), fontFamily = EditorialSerifFamily, fontSize = 18.sp, style = accentStyle(palette.primaryText))
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -1259,7 +1260,7 @@ private fun SpeedDialSection(app: AuraApplication) {
         AlertDialog(
             onDismissRequest = { editingDigit = null },
             containerColor = palette.bottomSheet,
-            title = { Text("Speed dial $digit", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Speed dial $digit", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (allContacts.isNotEmpty()) {
@@ -1714,7 +1715,7 @@ internal fun CallStatisticsOverviewContent(
                         fontFamily = NeutralSansFamily,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         fontSize = 13.sp,
-                        color = if (selected) palette.primaryText else palette.secondaryText,
+                        style = accentStyle(if (selected) palette.primaryText else palette.secondaryText, enabled = selected),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1740,14 +1741,13 @@ internal fun CallStatisticsOverviewContent(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "${intFormat.format(0)} total calls",
-                            style = TextStyle(
+                            style = accentStyle(palette.primaryText, base = TextStyle(
                                 fontFamily = EditorialSerifFamily,
                                 fontSize = 34.sp,
                                 lineHeight = 38.sp,
                                 fontFeatureSettings = "tnum",
                                 platformStyle = AuraPlatformTextStyle
-                            ),
-                            color = palette.primaryText
+                            ))
                         )
                         Text(
                             text = "0s total recorded duration · ${summary.scopeDescription}",
@@ -1782,15 +1782,14 @@ internal fun CallStatisticsOverviewContent(
                     ) {
                         Text(
                             text = "${intFormat.format(summary.totalCalls)} total calls",
-                            style = TextStyle(
+                            style = accentStyle(palette.primaryText, base = TextStyle(
                                 fontFamily = EditorialSerifFamily,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 36.sp,
                                 lineHeight = 40.sp,
                                 fontFeatureSettings = "tnum",
                                 platformStyle = AuraPlatformTextStyle
-                            ),
-                            color = palette.primaryText,
+                            )),
                             modifier = Modifier.testTag("stats_total_calls")
                         )
                         Text(
@@ -1880,14 +1879,13 @@ internal fun CallStatisticsOverviewContent(
                                     )
                                     Text(
                                         text = intFormat.format(seg.count),
-                                        style = TextStyle(
+                                        style = accentStyle(palette.primaryText, accent = seg.color, base = TextStyle(
                                             fontFamily = NeutralSansFamily,
                                             fontWeight = FontWeight.Medium,
                                             fontSize = 15.sp,
                                             fontFeatureSettings = "tnum",
                                             platformStyle = AuraPlatformTextStyle
-                                        ),
-                                        color = palette.primaryText,
+                                        )),
                                         textAlign = TextAlign.End
                                     )
                                     Spacer(Modifier.width(14.dp))

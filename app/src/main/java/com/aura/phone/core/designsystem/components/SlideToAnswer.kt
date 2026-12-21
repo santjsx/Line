@@ -1,5 +1,6 @@
 package com.aura.phone.core.designsystem.components
 
+import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,7 +67,7 @@ fun SlideToAnswer(
     Row(
         modifier = modifier.fillMaxWidth()
             .clip(CircleShape)
-            .background(ViceColors.DeepAubergine.copy(alpha = 0.94f))
+            .background(LocalAuraPalette.current.deepSurface.copy(alpha = 0.94f))
             .border(0.85.dp, ViceColors.SubtleOutline, CircleShape)
             .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -79,7 +80,7 @@ fun SlideToAnswer(
             var offsetPx by remember(travelPx, direction) { mutableFloatStateOf(0f) }
             Text(
                 text = stringResource(R.string.slide_to_answer),
-                color = ViceColors.PrimaryText,
+                color = LocalAuraPalette.current.primaryText,
                 fontSize = 15.sp,
                 lineHeight = 18.sp,
                 textAlign = TextAlign.Center,

@@ -1,5 +1,6 @@
 package com.aura.phone.core.designsystem.components
 
+import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -95,7 +96,7 @@ fun IncomingCallDock(
                 text = "Decline",
                 fontFamily = NeutralSansFamily,
                 style = if (isSimpleMode) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
-                color = ViceColors.PrimaryText,
+                color = LocalAuraPalette.current.primaryText,
                 fontWeight = if (isSimpleMode) FontWeight.Bold else FontWeight.Medium
             )
         }
@@ -138,7 +139,7 @@ fun IncomingCallDock(
                 text = "Answer",
                 fontFamily = NeutralSansFamily,
                 style = if (isSimpleMode) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
-                color = ViceColors.PrimaryText,
+                color = LocalAuraPalette.current.primaryText,
                 fontWeight = if (isSimpleMode) FontWeight.Bold else FontWeight.Medium
             )
         }

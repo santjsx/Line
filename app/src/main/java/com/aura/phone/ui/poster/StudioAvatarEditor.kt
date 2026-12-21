@@ -1,5 +1,6 @@
 package com.aura.phone.ui.poster
 
+import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -212,12 +213,12 @@ internal fun StudioAvatarEditor(contactName: String, contactId: Long?, modifier:
         }
         if (hasInitials) {
             Row(
-                Modifier.clip(RoundedCornerShape(16.dp)).background(ViceColors.PrimarySurface)
+                Modifier.clip(RoundedCornerShape(16.dp)).background(LocalAuraPalette.current.primarySurface)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Initials", color = ViceColors.SecondaryText, fontSize = 13.sp)
+                Text("Initials", color = LocalAuraPalette.current.secondaryText, fontSize = 13.sp)
                 BasicTextField(
                     value = initials,
                     onValueChange = { initials = it.initials(3) },
@@ -250,8 +251,8 @@ internal fun StudioAvatarEditor(contactName: String, contactId: Long?, modifier:
             VicePillButton(
                 label = if (writing) "Applying…" else "Apply to Contact Photo",
                 enabled = ready,
-                containerColor = ViceColors.Orchid,
-                contentColor = ViceColors.MidnightInk,
+                containerColor = LocalAuraPalette.current.accentOrchid,
+                contentColor = LocalAuraPalette.current.callBackground,
                 showBorder = false,
                 onClick = {
                     if (context.checkSelfPermission(Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
@@ -260,7 +261,7 @@ internal fun StudioAvatarEditor(contactName: String, contactId: Long?, modifier:
                 }
             )
         } else {
-            Text("Open Poster Studio from a contact to apply this avatar.", color = ViceColors.SecondaryText,
+            Text("Open Poster Studio from a contact to apply this avatar.", color = LocalAuraPalette.current.secondaryText,
                 fontFamily = NeutralSansFamily, fontSize = 13.sp)
         }
     }

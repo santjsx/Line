@@ -131,6 +131,7 @@ data class AppSettings(
 )
 
 interface SettingsRepository {
+    val currentTheme: ThemeMode get() = ThemeMode.VICE_CITY
     val settings: Flow<AppSettings>
     suspend fun updateSettings(newSettings: AppSettings)
     suspend fun setSimpleMode(enabled: Boolean)
@@ -229,11 +230,11 @@ class LocalSettingsRepository(
 
     private val writeMutex = Mutex()
     private val _settings = MutableStateFlow(readSettings())
+    override val currentTheme: ThemeMode get() = _settings.value.themeMode
     override val settings: Flow<AppSettings> = _settings.asStateFlow()
 
     override suspend fun updateSettings(newSettings: AppSettings) {
         val migrated = newSettings.copy(
-            themeMode = ThemeMode.VICE_CITY,
             callScreenTheme = CallScreenThemeId.VICE_CITY,
             customCallTheme = newSettings.customCallTheme.copy(useLightAppearance = false)
         )
@@ -332,8 +333,8 @@ class LocalSettingsRepository(
 
     override suspend fun setCustomVoicemailNumber(number: String) = mutateSettings { it.copy(customVoicemailNumber = number.trim()) }
 
-    override suspend fun setThemeMode(@Suppress("UNUSED_PARAMETER") mode: ThemeMode) =
-        mutateSettings { it.copy(themeMode = ThemeMode.VICE_CITY) }
+    override suspend fun setThemeMode(mode: ThemeMode) =
+        mutateSettings { it.copy(themeMode = mode) }
 
     override suspend fun setCallScreenTheme(@Suppress("UNUSED_PARAMETER") theme: CallScreenThemeId) =
         mutateSettings { it.copy(callScreenTheme = CallScreenThemeId.VICE_CITY) }
@@ -384,7 +385,7 @@ class LocalSettingsRepository(
     override suspend fun setShareNamePhotoMode(mode: ShareNamePhotoMode) = mutateSettings { it.copy(shareNamePhotoMode = mode) }
 
     private fun readSettings(): AppSettings {
-        val themeMode = ThemeMode.fromPersisted(prefs.getString(KEY_THEME_MODE, null))
+        val themeMode = ThemeMode.fromPersisted(try { prefs.getString(KEY_THEME_MODE, null) } catch (_: ClassCastException) { null })
         val callTheme = CallScreenThemeId.fromPersisted(prefs.getString(KEY_CALL_SCREEN_THEME, null))
 
         val fontStyle = runCatching {

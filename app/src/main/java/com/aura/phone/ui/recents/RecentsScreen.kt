@@ -1,5 +1,6 @@
 package com.aura.phone.ui.recents
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
@@ -622,7 +623,7 @@ fun RecentsScreen(
                             fontFamily = NeutralSansFamily,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = palette.primaryText
+                            style = accentStyle(palette.primaryText)
                         )
                         VicePillButton(
                             label = "Done",
@@ -690,7 +691,7 @@ fun RecentsScreen(
                                     fontFamily = NeutralSansFamily,
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = palette.primaryText
+                                    style = accentStyle(palette.primaryText)
                                 )
                                 else -> ViceTopSegmentedPill(
                                     options = listOf("All", "Missed"),
@@ -750,7 +751,7 @@ fun RecentsScreen(
                             fontSize = 32.sp,
                             lineHeight = 36.sp,
                             letterSpacing = (-0.6).sp,
-                            color = palette.primaryText,
+                            style = accentStyle(palette.primaryText),
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                     }
@@ -806,7 +807,7 @@ fun RecentsScreen(
                                 fontFamily = ManropeDisplayFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 24.sp,
-                                color = palette.primaryText
+                                style = accentStyle(palette.primaryText)
                             )
                             if (selectedFilter == CallLogFilter.MISSED || categoryFilter != RecentsCategoryFilter.CALLS) {
                                 VicePillButton(
@@ -873,7 +874,7 @@ fun RecentsScreen(
                                     fontFamily = NeutralSansFamily,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = palette.primaryText
+                                    style = accentStyle(palette.primaryText)
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
@@ -896,7 +897,7 @@ fun RecentsScreen(
                                         fontFamily = NeutralSansFamily,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = palette.primaryText
+                                        style = accentStyle(palette.primaryText)
                                     )
                                 }
                             }
@@ -1087,7 +1088,7 @@ fun RecentsScreen(
         AlertDialog(
             onDismissRequest = { showBatchDeleteConfirm = false },
             containerColor = palette.bottomSheet,
-            title = { Text("Delete selected calls?", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Delete selected calls?", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Text(
                     "Remove ${selectedCallIds.size} selected call group(s) from your call log?",
@@ -1262,7 +1263,7 @@ fun RecentsScreen(
                 Text(
                     text = "Call note",
                     fontFamily = EditorialSerifFamily,
-                    color = palette.primaryText
+                    style = accentStyle(palette.primaryText)
                 )
             },
             text = {
@@ -1293,7 +1294,7 @@ fun RecentsScreen(
                     callExtrasRepository?.saveNote(group.number, resolvedTitleName, draftNote.trim())
                     noteEditorTarget = null
                 }) {
-                    Text("Save", color = palette.primaryText, fontWeight = FontWeight.SemiBold)
+                    Text("Save", style = accentStyle(palette.primaryText), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -1309,7 +1310,7 @@ fun RecentsScreen(
         AlertDialog(
             onDismissRequest = { recordToDelete = null },
             containerColor = palette.bottomSheet,
-            title = { Text("Delete call record", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Delete call record", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Text(
                     "Remove call history with ${group.displayName}?",
@@ -1339,7 +1340,7 @@ fun RecentsScreen(
         AlertDialog(
             onDismissRequest = { showClearAllDialog = false },
             containerColor = palette.bottomSheet,
-            title = { Text("Clear call history", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Clear call history", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Text(
                     "Delete all visible call records from your device call log?",
@@ -1369,7 +1370,7 @@ fun RecentsScreen(
         AlertDialog(
             onDismissRequest = { numberToBlock = null },
             containerColor = palette.bottomSheet,
-            title = { Text("Block $number?", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Block $number?", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Text(
                     "Future calls from this number will be filtered by Spam Shield.",
@@ -1474,7 +1475,7 @@ private fun SuggestedContactCard(
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.5.sp,
                 lineHeight = 18.sp,
-                color = palette.primaryText,
+                style = accentStyle(palette.primaryText),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1660,7 +1661,7 @@ fun RecentCallItem(
                     fontFamily = NeutralSansFamily,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
-                    color = nameColor,
+                    style = accentStyle(nameColor, enabled = isMissed && !isConfirmedSpam),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
@@ -1938,7 +1939,7 @@ private fun RecentsFilterLayoutPopover(
                         text = cat.label,
                         fontFamily = NeutralSansFamily,
                         fontSize = 15.sp,
-                        color = palette.primaryText
+                        style = accentStyle(palette.primaryText, enabled = isSelected)
                     )
                 }
             }
@@ -2126,7 +2127,7 @@ private fun UnifiedFavoritePosterCard(
                 text = contact.displayName,
                 fontFamily = NeutralSansFamily,
                 fontSize = 12.sp,
-                color = palette.primaryText,
+                style = accentStyle(palette.primaryText),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -2352,7 +2353,10 @@ private fun CallDetailBottomSheetContent(
                                 fontFamily = NeutralSansFamily,
                                 fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Normal,
-                                color = if (record.direction == CallDirection.MISSED) palette.missedCallRed else palette.primaryText,
+                                style = accentStyle(
+                                    if (record.direction == CallDirection.MISSED) palette.missedCallRed else palette.primaryText,
+                                    enabled = record.direction != CallDirection.BLOCKED, accent = dirTint
+                                ),
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

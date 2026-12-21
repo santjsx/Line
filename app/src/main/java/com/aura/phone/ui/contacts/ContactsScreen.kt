@@ -1,5 +1,6 @@
 package com.aura.phone.ui.contacts
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.content.ContentUris
 import android.content.Intent
 import android.net.Uri
@@ -457,7 +458,7 @@ fun ContactsScreen(
                         fontFamily = NeutralSansFamily,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = palette.primaryText
+                        style = accentStyle(palette.primaryText)
                     )
 
                     ViceCircleIconButton(
@@ -763,7 +764,7 @@ fun ContactsScreen(
                                         text = "Contacts permission required",
                                         fontFamily = NeutralSansFamily,
                                         fontSize = 16.sp,
-                                        color = palette.primaryText
+                                        style = accentStyle(palette.primaryText)
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
                                     Box(
@@ -773,7 +774,7 @@ fun ContactsScreen(
                                             .clickable { onRequestPermission() }
                                             .padding(horizontal = 20.dp, vertical = 10.dp)
                                     ) {
-                                        Text("Grant Access", fontFamily = NeutralSansFamily, color = palette.primaryText)
+                                        Text("Grant Access", fontFamily = NeutralSansFamily, style = accentStyle(palette.primaryText))
                                     }
                                 }
                             }
@@ -1093,7 +1094,7 @@ fun ContactsScreen(
                     text = "My groups",
                     fontFamily = EditorialSerifFamily,
                     fontSize = 26.sp,
-                    color = palette.primaryText
+                    style = accentStyle(palette.primaryText)
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 if (contactGroups.isEmpty()) {
@@ -1150,7 +1151,7 @@ fun ContactsScreen(
         AlertDialog(
             onDismissRequest = { showMyProfileSheet = false },
             containerColor = palette.bottomSheet,
-            title = { Text("My contact card", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("My contact card", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Text(
                     stringResource(R.string.contacts_profile_hint, stringResource(R.string.app_name)),
@@ -1184,7 +1185,7 @@ fun ContactsScreen(
             AlertDialog(
                 onDismissRequest = { noteTargetContact = null },
                 containerColor = palette.bottomSheet,
-                title = { Text("Caller note", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+                title = { Text("Caller note", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
                 text = {
                     OutlinedTextField(
                         value = draft,
@@ -1204,7 +1205,7 @@ fun ContactsScreen(
                         callExtrasRepository?.saveNote(num, contact.displayName, draft)
                         noteTargetContact = null
                     }) {
-                        Text("Save", color = palette.primaryText, fontWeight = FontWeight.SemiBold)
+                        Text("Save", style = accentStyle(palette.primaryText), fontWeight = FontWeight.SemiBold)
                     }
                 },
                 dismissButton = {
@@ -1294,7 +1295,7 @@ fun ContactsScreen(
         AlertDialog(
             onDismissRequest = { askContactActionTarget = null },
             containerColor = palette.bottomSheet,
-            title = { Text(contact.displayName, fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text(contact.displayName, fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Text(
                     text = contact.primaryPhone?.number.orEmpty(),
@@ -1427,7 +1428,7 @@ fun ContactsScreen(
                     text = contact.displayName,
                     fontFamily = EditorialSerifFamily,
                     fontSize = 20.sp,
-                    color = palette.primaryText,
+                    style = accentStyle(palette.primaryText),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1576,14 +1577,13 @@ private fun FavoriteContactCard(
         ) {
             Text(
                 text = contact.displayName,
-                style = TextStyle(
+                style = accentStyle(palette.primaryText, base = TextStyle(
                     fontFamily = NeutralSansFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
                     lineHeight = 19.sp,
                     platformStyle = AuraPlatformTextStyle
-                ),
-                color = palette.primaryText,
+                )),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1688,7 +1688,7 @@ private fun FavoritePickerSheet(
                     fontFamily = EditorialSerifFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 22.sp,
-                    color = palette.primaryText,
+                    style = accentStyle(palette.primaryText),
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
@@ -1775,7 +1775,7 @@ private fun FavoritePickerSheet(
                                     fontFamily = NeutralSansFamily,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 15.sp,
-                                    color = palette.primaryText,
+                                    style = accentStyle(palette.primaryText),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1829,7 +1829,7 @@ fun ContactListItem(
             fontFamily = NeutralSansFamily,
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium,
-            color = palette.primaryText,
+            style = accentStyle(palette.primaryText),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -1964,7 +1964,7 @@ fun ContactDetailContent(
                 fontWeight = FontWeight.Bold,
                 fontSize = 26.sp,
                 lineHeight = 32.sp,
-                color = palette.primaryText,
+                style = accentStyle(palette.primaryText),
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -2234,7 +2234,7 @@ fun ContactDetailContent(
                         fontFamily = NeutralSansFamily,
                         fontSize = 13.sp,
                         fontWeight = if (isAuto) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isAuto) palette.characterPink else palette.secondaryText,
+                        style = accentStyle(if (isAuto) palette.characterPink else palette.secondaryText, enabled = isAuto),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2266,7 +2266,7 @@ fun ContactDetailContent(
                             fontFamily = NeutralSansFamily,
                             fontSize = 13.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isSelected) palette.characterPink else palette.primaryText,
+                            style = accentStyle(if (isSelected) palette.characterPink else palette.primaryText, enabled = isSelected),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2435,7 +2435,7 @@ private fun ContactsAlphabetFastScrollBar(
                             fontFamily = EditorialSerifFamily,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Medium,
-                            color = palette.characterPink,
+                            style = accentStyle(palette.characterPink),
                             maxLines = 1
                         )
                     }
@@ -2515,11 +2515,11 @@ private fun ContactsAlphabetFastScrollBar(
                                 fontFamily = NeutralSansFamily,
                                 fontSize = if (isSelected) 11.sp else 9.5.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = when {
+                                style = accentStyle(when {
                                     isSelected -> palette.characterPink
                                     isPopulated -> palette.tertiaryText
                                     else -> palette.tertiaryText.copy(alpha = 0.35f)
-                                },
+                                }, enabled = isSelected),
                                 textAlign = TextAlign.Center,
                                 maxLines = 1
                             )

@@ -11,4 +11,8 @@
     <style name="Theme.AURAPhone.Call" parent="Theme.AURAPhone">
         <item name="android:windowBackground">@color/aura_midnight</item>
     </style>
+    <style name="Theme.AURAPhone.Oled" parent="Theme.AURAPhone">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenBackground">@android:color/black</item>
+    </style>
 </resources>

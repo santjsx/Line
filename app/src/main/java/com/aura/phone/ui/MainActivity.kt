@@ -1,5 +1,7 @@
 package com.aura.phone.ui
 
+import com.aura.phone.core.designsystem.theme.accentStyle
+import com.aura.phone.core.designsystem.theme.ThemeMode
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -90,7 +92,6 @@ import com.aura.phone.core.designsystem.components.modalTouchBoundary
 import com.aura.phone.core.designsystem.theme.AuraTheme
 import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import com.aura.phone.core.designsystem.theme.NeutralSansFamily
-import com.aura.phone.core.designsystem.theme.ViceGradients
 import com.aura.phone.core.designsystem.theme.viceBottomAtmosphere
 import com.aura.phone.core.designsystem.theme.vicePageBackground
 import com.aura.phone.core.model.CallLogFilter
@@ -260,6 +261,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (settingsRepository.currentTheme == ThemeMode.OLED_GRADIENT) {
+            window.setBackgroundDrawableResource(android.R.color.black)
+        }
         (application as AuraApplication).warmDialerCaches()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (savedInstanceState == null) {
@@ -290,7 +294,7 @@ class MainActivity : ComponentActivity() {
                     .onEach { if (startupLastUsedTab == null) startupLastUsedTab = it.lastUsedTab }
                     .map { it.copy(lastUsedTab = "") }
                     .distinctUntilChanged()
-            }.collectAsState(initial = AppSettings())
+            }.collectAsState(initial = AppSettings(themeMode = settingsRepository.currentTheme))
 
             AuraTheme(
                 themeMode = appSettings.themeMode,
@@ -1347,7 +1351,7 @@ class MainActivity : ComponentActivity() {
                                 title = {
                                     Text(
                                         text = "Place call?",
-                                        color = palette.primaryText,
+                                        style = accentStyle(palette.primaryText),
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 },
@@ -1381,7 +1385,7 @@ class MainActivity : ComponentActivity() {
                                 title = {
                                     Text(
                                         text = if (isErr) "Service error ($codeTitle)" else codeTitle,
-                                        color = palette.primaryText,
+                                        style = accentStyle(palette.primaryText, enabled = !isErr),
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 },
@@ -1393,7 +1397,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 confirmButton = {
                                     androidx.compose.material3.TextButton(onClick = { ussdDialogState = null }) {
-                                        Text("OK", color = palette.primaryText, fontWeight = FontWeight.SemiBold)
+                                        Text("OK", style = accentStyle(palette.primaryText), fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             )
@@ -1699,7 +1703,7 @@ fun LockScreenPermissionBanner(
             fontFamily = NeutralSansFamily,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = palette.characterPink
+            style = accentStyle(palette.characterPink)
         )
     }
 }

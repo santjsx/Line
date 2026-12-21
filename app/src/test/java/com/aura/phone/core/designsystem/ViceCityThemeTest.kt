@@ -22,8 +22,8 @@ import org.junit.Test
 class ViceCityThemeTest {
 
     @Test
-    fun `single signature theme enforces Vice City plum hierarchy and distinct semantic colors`() {
-        assertEquals(listOf(ThemeMode.VICE_CITY), ThemeMode.entries)
+    fun `two theme choices preserve Vice City plum hierarchy and distinct semantic colors`() {
+        assertEquals(listOf(ThemeMode.VICE_CITY, ThemeMode.OLED_GRADIENT), ThemeMode.entries)
         assertEquals(listOf(CallScreenThemeId.VICE_CITY), CallScreenThemeId.entries)
         assertEquals(1, PosterPresets.ALL_PRESETS.size)
 
@@ -101,5 +101,13 @@ class ViceCityThemeTest {
         assertFalse(migrated.dialpadTones)
         assertTrue(migrated.hapticFeedback)
         assertFalse(migrated.showPostCallScreen)
+        repo.setThemeMode(ThemeMode.OLED_GRADIENT)
+        assertEquals(ThemeMode.OLED_GRADIENT, repo.currentTheme)
+        val restored = LocalSettingsRepository(context, prefs)
+        assertEquals(ThemeMode.OLED_GRADIENT, restored.settings.first().themeMode)
+        restored.updateSettings(restored.settings.first().copy(reducedMotion = true))
+        assertEquals(ThemeMode.OLED_GRADIENT, LocalSettingsRepository(context, prefs).currentTheme)
+        restored.setThemeMode(ThemeMode.VICE_CITY)
+        assertEquals(ThemeMode.VICE_CITY, LocalSettingsRepository(context, prefs).currentTheme)
     }
 }

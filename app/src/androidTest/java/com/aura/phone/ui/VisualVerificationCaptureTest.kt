@@ -25,9 +25,28 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aura.phone.AuraApplication
+import com.aura.phone.core.calllog.CallStatisticsLoadState
+import com.aura.phone.core.calllog.CallStatisticsPeriod
+import com.aura.phone.core.calllog.RawCallStatRow
+import com.aura.phone.core.contacts.EditableContactDraft
+import com.aura.phone.core.designsystem.components.BlockOrReportDialog
+import com.aura.phone.core.designsystem.components.NumberActionSheet
+import com.aura.phone.core.designsystem.components.SimSelectionDialog
+import com.aura.phone.ui.contacts.AddNumberOptionsSheet
+import com.aura.phone.ui.contacts.ContactCallHistorySheet
+import com.aura.phone.ui.contacts.ContactEditorOverlay
+import com.aura.phone.ui.contacts.SelectExistingContactSheet
+import com.aura.phone.ui.onboarding.DefaultDialerPrompt
+import com.aura.phone.ui.reminders.RemindersBottomSheet
+import com.aura.phone.ui.settings.AppLanguageFallbackDialog
+import com.aura.phone.ui.settings.CallStatisticsOverviewContent
+import com.aura.phone.ui.spam.SpamShieldScreen
+import com.aura.phone.ui.updates.OtaUpdateScreen
+import com.aura.phone.ui.voicemail.VoicemailScreen
 import com.aura.phone.core.calllog.CallLogRepository
 import com.aura.phone.core.contacts.ContactGroupItem
 import com.aura.phone.core.contacts.ContactsRepository
@@ -80,7 +99,15 @@ import org.junit.Test
 import java.io.File
 import java.util.UUID
 
-class VisualVerificationCaptureTest {
+class OledVisualVerificationCaptureTest : VisualVerificationCaptureTest() {
+    override val theme = ThemeMode.OLED_GRADIENT
+}
+
+open class VisualVerificationCaptureTest {
+    protected open val theme = ThemeMode.VICE_CITY
+    private val prefix get() = InstrumentationRegistry.getArguments().getString("capturePrefix", "") +
+        if (theme == ThemeMode.VICE_CITY) "" else "oled_"
+
     @get:Rule val compose = createComposeRule()
 
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
@@ -88,15 +115,24 @@ class VisualVerificationCaptureTest {
         File(ctx.getExternalFilesDir(null), "redesign_screenshots").apply { mkdirs() }
     }
 
-    private fun saveCapture(name: String, useUiAutomation: Boolean = false) {
+    private fun saveCapture(
+        name: String,
+        useUiAutomation: Boolean = false,
+        waitForPresentation: Boolean = useUiAutomation
+    ) {
         compose.waitForIdle()
+        if (waitForPresentation) {
+            // Compose idleness can precede SurfaceFlinger presenting a new window or preview.
+            Thread.sleep(1000)
+            compose.waitForIdle()
+        }
         val bmp = if (useUiAutomation) {
             InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         } else {
             compose.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap()
         }
         val values = android.content.ContentValues().apply {
-            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "$name.png")
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "${prefix}$name.png")
             put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
             put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_PICTURES}/aura_redesign")
         }
@@ -114,7 +150,13 @@ class VisualVerificationCaptureTest {
         ContactItem(4L, "k4", "రాము", isStarred = false, phones = listOf(ContactPhone("+91 98402 51299", "+919840251299")))
     )
 
-    private val now = System.currentTimeMillis()
+    // Preserve Today/Yesterday grouping with stable local times across captures.
+    private val now = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 14)
+        set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
     private val sampleLogs = listOf(
         CallGroup(101L, "+1 555 210 1001", "Alice Bennett", now - 900_000L, CallDirection.OUTGOING, "sim1",
             listOf(CallRecord(101L, "+1 555 210 1001", "Alice Bennett", now - 900_000L, 42L, CallDirection.OUTGOING, "sim1")), "Today"),
@@ -141,6 +183,79 @@ class VisualVerificationCaptureTest {
         override suspend fun findLookupKeyByNumber(number: String) = "k1"
         override suspend fun getMyProfile() = MyProfileCard("AURA User", null, listOf("+1 555 010 0000"))
         override suspend fun getContactGroups() = listOf(ContactGroupItem(1L, "Family", null), ContactGroupItem(2L, "Work", null))
+    }
+
+    @Test
+    fun captureSettingsAndOverlays() {
+        val app = ctx.applicationContext as AuraApplication
+        // Start the isolated screenshot process with an empty timeline, free of boot timestamps.
+        if (InstrumentationRegistry.getArguments().getString("capturePrefix") != null) {
+            app.callingDiagnostics.clear()
+        }
+        val pages = SettingsSubpage.entries.filterNot { it == SettingsSubpage.APP_UPDATES }
+        val overlays = listOf(
+            "language", "sim_choice", "number_actions", "block_report", "save_number",
+            "choose_contact", "contacts_permission", "edit_contact", "new_contact",
+            "history", "reminders", "default_dialer", "voicemail", "spam", "updates",
+            "Blocked calls", "Blocked numbers", "Trusted numbers", "update_source",
+            "statistics", "statistics_empty", "statistics_error", "statistics_permission"
+        )
+        val screens = pages.map { it.name.lowercase() } + overlays
+        val number = sampleContacts.first().phones.first().number
+        val accounts = listOf(SimAccount("one", "SIM 1", 0), SimAccount("two", "SIM 2", 1))
+        val rows = listOf(1, 1, 2, 3, 5, 6).map { RawCallStatRow(it, System.currentTimeMillis(), 60L) }
+        var index by mutableIntStateOf(0)
+        compose.setContent {
+            AuraTheme(themeMode = theme, reducedMotion = true) {
+                Box(Modifier.fillMaxSize().background(LocalAuraPalette.current.background)) {
+                    androidx.compose.runtime.key(index) {
+                        val screen = screens[index]
+                        if (index < pages.size) {
+                            SettingsSubpageHost(pages[index], AppSettings(themeMode = theme),
+                                app.settingsRepository, app, {}, {})
+                        } else when (screen) {
+                            "language" -> AppLanguageFallbackDialog("en", {}, {})
+                            "sim_choice" -> SimSelectionDialog(accounts, "one", onSelectSim = { _, _ -> }, onDismiss = {})
+                            "number_actions" -> NumberActionSheet("Alice Bennett", number, {}, {}, {}, {}, {})
+                            "block_report" -> BlockOrReportDialog("Alice Bennett", number, {}, { _, _ -> })
+                            "save_number" -> AddNumberOptionsSheet(number, {}, {}, {})
+                            "choose_contact", "contacts_permission" -> SelectExistingContactSheet(
+                                sampleContacts, number, hasContactsPermission = screen == "choose_contact",
+                                onSelectContact = {}, onDismiss = {}
+                            )
+                            "edit_contact", "new_contact" -> ContactEditorOverlay(
+                                if (screen == "edit_contact") EditableContactDraft(contactId = 1L, firstName = "Alice")
+                                else EditableContactDraft(), fakeContactsRepo, onSaved = {}, onDismiss = {}
+                            )
+                            "history" -> ContactCallHistorySheet(sampleContacts.first(), fakeCallLogRepo, {}, {})
+                            "reminders" -> RemindersBottomSheet(app.reminderRepository, {}, {})
+                            "default_dialer" -> DefaultDialerPrompt(false, {}, {})
+                            "voicemail" -> VoicemailScreen("", false, emptyMap(), {}, {}, {}, {})
+                            "spam", "Blocked calls", "Blocked numbers", "Trusted numbers" -> SpamShieldScreen({})
+                            "updates", "update_source" -> OtaUpdateScreen(app.otaUpdateManager, {})
+                            else -> CallStatisticsOverviewContent(
+                                when (screen) {
+                                    "statistics_empty" -> CallStatisticsLoadState.Loaded(emptyList())
+                                    "statistics_error" -> CallStatisticsLoadState.Error
+                                    "statistics_permission" -> CallStatisticsLoadState.PermissionDenied
+                                    else -> CallStatisticsLoadState.Loaded(rows)
+                                }, CallStatisticsPeriod.ALL_TIME, {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        screens.forEachIndexed { i, screen ->
+            compose.runOnIdle { index = i }
+            compose.waitForIdle()
+            when (screen) {
+                "Blocked calls", "Blocked numbers", "Trusted numbers" ->
+                    compose.onNodeWithText(screen).performScrollTo().performClick()
+                "update_source" -> compose.onNodeWithText("Source").performClick()
+            }
+            saveCapture("audit_${screen.lowercase().replace(' ', '_')}", useUiAutomation = true)
+        }
     }
 
     @Test fun verifyBackupJsonRoundtripAndCaptureScreens() {
@@ -179,7 +294,7 @@ class VisualVerificationCaptureTest {
         var step by mutableIntStateOf(0)
 
         compose.setContent {
-            AuraTheme(reducedMotion = true) {
+            AuraTheme(themeMode = theme, reducedMotion = true) {
                 when (step) {
                     0 -> Box(Modifier.fillMaxSize().background(Color.Black)) {
                         RecentsScreen(
@@ -442,7 +557,7 @@ class VisualVerificationCaptureTest {
             )
             names.forEachIndexed { index, filename ->
                 compose.runOnIdle { step = index }
-                saveCapture(filename, useUiAutomation = (index == 11))
+                saveCapture(filename, useUiAutomation = (index == 11), waitForPresentation = index in listOf(0, 1, 2, 11))
                 if (index == 8) {
                     compose.onNodeWithContentDescription("More call controls").performClick()
                     saveCapture("10_connected_expanded")
@@ -467,16 +582,16 @@ class VisualVerificationCaptureTest {
             }
             saveCapture("18_poster_studio")
             compose.onNodeWithText("Background").performClick()
-            saveCapture("19_poster_background")
+            saveCapture("19_poster_background", waitForPresentation = true)
             compose.onNodeWithText("Text").performClick()
-            saveCapture("20_poster_text")
+            saveCapture("20_poster_text", waitForPresentation = true)
             compose.onNodeWithText("Layout").performClick()
-            saveCapture("21_poster_layout")
+            saveCapture("21_poster_layout", waitForPresentation = true)
             compose.onNodeWithText("Preview").performClick()
-            saveCapture("22_poster_live_preview")
+            saveCapture("22_poster_live_preview", waitForPresentation = true)
 
             compose.runOnIdle { step = 17 }
-            saveCapture("23_dialpad_empty_dualsim")
+            saveCapture("23_dialpad_empty_dualsim", waitForPresentation = true)
             compose.runOnIdle { step = 18 }
             saveCapture("24_update_prompt_available", useUiAutomation = true)
             compose.runOnIdle { step = 19 }
@@ -503,7 +618,7 @@ class VisualVerificationCaptureTest {
         )
         val activeCall = CallSnapshot(
             "act", "+1 555 210 1001", "Alice Bennett", CallState.ACTIVE, false,
-            SimAccount("s1", "SIM 1", 0), connectTimeMillis = System.currentTimeMillis() - 18_000L,
+            SimAccount("s1", "SIM 1", 0), connectTimeMillis = 0L,
             capabilities = CallCapabilities(canHold = true, canMute = true)
         )
         val searchEngine = T9SearchEngine().apply { updateIndex(sampleContacts) }
@@ -512,7 +627,7 @@ class VisualVerificationCaptureTest {
         var step by mutableIntStateOf(0)
 
         compose.setContent {
-            AuraTheme(reducedMotion = true) {
+            AuraTheme(themeMode = theme, reducedMotion = true) {
                 when (step) {
                     0 -> Box(Modifier.fillMaxSize().background(Color.Black)) {
                         RecentsScreen(callLogRepository = fakeCallLogRepo, contacts = sampleContacts, onCallClick = {})

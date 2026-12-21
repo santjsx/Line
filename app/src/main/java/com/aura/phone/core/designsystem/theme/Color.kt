@@ -4,10 +4,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 enum class ThemeMode(val label: String) {
-    VICE_CITY("Vice City After Dark");
+    VICE_CITY("GTA VI"),
+    OLED_GRADIENT("OLED – Gradient");
 
     companion object {
-        fun fromPersisted(@Suppress("UNUSED_PARAMETER") raw: String?): ThemeMode = VICE_CITY
+        fun fromPersisted(raw: String?): ThemeMode =
+            entries.firstOrNull { it.name == raw } ?: VICE_CITY
     }
 }
 

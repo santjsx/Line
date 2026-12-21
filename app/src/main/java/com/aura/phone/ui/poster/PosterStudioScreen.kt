@@ -1,5 +1,7 @@
 package com.aura.phone.ui.poster
 
+import com.aura.phone.core.designsystem.theme.accentStyle
+import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -115,9 +117,9 @@ private enum class LivePreviewCallMode(val label: String) {
     ONGOING("Ongoing")
 }
 
-private val desk = ViceColors.MidnightInk
-internal val studioInk = ViceColors.PrimaryText
-internal val studioAccent = ViceColors.SunsetPeach
+private val desk @Composable get() = LocalAuraPalette.current.callBackground
+internal val studioInk @Composable get() = LocalAuraPalette.current.primaryText
+internal val studioAccent @Composable get() = LocalAuraPalette.current.accentPeach
 
 @Composable
 fun PosterStudioScreen(
@@ -196,7 +198,7 @@ fun PosterStudioScreen(
                 .modalTouchBoundary(),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(color = ViceColors.Orchid)
+            CircularProgressIndicator(color = LocalAuraPalette.current.accentOrchid)
         }
         return
     }
@@ -298,7 +300,7 @@ fun PosterStudioScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(ViceColors.MidnightInk.copy(alpha = 0.84f), Color.Transparent)))
+                    .background(Brush.verticalGradient(listOf(LocalAuraPalette.current.callBackground.copy(alpha = 0.84f), Color.Transparent)))
                     .statusBarsPadding()
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -362,7 +364,7 @@ fun PosterStudioScreen(
                             fontFamily = EditorialSerifFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 16.5.sp,
-                            color = studioInk,
+                            style = accentStyle(studioInk),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -371,7 +373,7 @@ fun PosterStudioScreen(
                                 text = contactName,
                                 fontFamily = NeutralSansFamily,
                                 fontSize = 11.5.sp,
-                                color = ViceColors.SecondaryText,
+                                color = LocalAuraPalette.current.secondaryText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -383,7 +385,7 @@ fun PosterStudioScreen(
                             modifier = Modifier
                                 .heightIn(min = 36.dp)
                                 .clip(CircleShape)
-                                .background(ViceColors.PrimarySurface)
+                                .background(LocalAuraPalette.current.primarySurface)
                                 .clickable(enabled = !state.busy, role = Role.Button) { preview = true }
                                 .padding(horizontal = 11.dp, vertical = 7.dp),
                             contentAlignment = Alignment.Center
@@ -427,7 +429,7 @@ fun PosterStudioScreen(
                                 .heightIn(min = 36.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (state.hasUnsavedChanges) studioAccent else ViceColors.PrimarySurface
+                                    if (state.hasUnsavedChanges) studioAccent else LocalAuraPalette.current.primarySurface
                                 )
                                 .clickable(enabled = !state.busy, role = Role.Button) {
                                     saving = true
@@ -441,7 +443,7 @@ fun PosterStudioScreen(
                                 fontFamily = NeutralSansFamily,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (state.hasUnsavedChanges) ViceColors.MidnightInk else studioInk
+                                color = if (state.hasUnsavedChanges) LocalAuraPalette.current.callBackground else studioInk
                             )
                         }
                     }
@@ -533,7 +535,7 @@ fun PosterStudioScreen(
                         if (tool == null) {
                             VicePillButton(
                                 label = "Customise",
-                                containerColor = ViceColors.MidnightInk.copy(alpha = 0.72f),
+                                containerColor = LocalAuraPalette.current.callBackground.copy(alpha = 0.72f),
                                 contentColor = studioInk,
                                 onClick = { tool = Tool.Background },
                                 modifier = Modifier
@@ -550,7 +552,7 @@ fun PosterStudioScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                        .background(ViceColors.DeepAubergine)
+                        .background(LocalAuraPalette.current.deepSurface)
                         .navigationBarsPadding()
                 ) {
                     val isContact = !contactLookupKey.isNullOrBlank() || contactId != null || !contactLookupUri.isNullOrBlank()
@@ -574,7 +576,7 @@ fun PosterStudioScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 8.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(ViceColors.PrimarySurface)
+                                    .background(LocalAuraPalette.current.primarySurface)
                                     .clickable(role = Role.Button) { vm.dismissError() }
                                     .padding(horizontal = 14.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -590,7 +592,7 @@ fun PosterStudioScreen(
                                 LineIcon(
                                     iconRes = R.drawable.ic_line_close,
                                     contentDescription = "Dismiss error",
-                                    tint = ViceColors.SecondaryText,
+                                    tint = LocalAuraPalette.current.secondaryText,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -663,7 +665,7 @@ fun PosterStudioScreen(
             if (state.busy) {
                 LinearProgressIndicator(
                     color = studioAccent,
-                    trackColor = ViceColors.DeepAubergine,
+                    trackColor = LocalAuraPalette.current.deepSurface,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
@@ -676,9 +678,9 @@ fun PosterStudioScreen(
     if (reset) {
         AlertDialog(
             onDismissRequest = { reset = false },
-            containerColor = ViceColors.DeepAubergine,
-            title = { Text("Use the default poster?", color = ViceColors.PrimaryText, fontFamily = EditorialSerifFamily) },
-            text = { Text("This removes the saved poster for $contactName.", color = ViceColors.SecondaryText, fontFamily = NeutralSansFamily) },
+            containerColor = LocalAuraPalette.current.deepSurface,
+            title = { Text("Use the default poster?", style = accentStyle(LocalAuraPalette.current.primaryText), fontFamily = EditorialSerifFamily) },
+            text = { Text("This removes the saved poster for $contactName.", color = LocalAuraPalette.current.secondaryText, fontFamily = NeutralSansFamily) },
             confirmButton = {
                 TextButton({
                     reset = false
@@ -690,7 +692,7 @@ fun PosterStudioScreen(
             },
             dismissButton = {
                 TextButton({ reset = false }) {
-                    Text("Cancel", color = ViceColors.SecondaryText)
+                    Text("Cancel", color = LocalAuraPalette.current.secondaryText)
                 }
             }
         )
@@ -699,9 +701,9 @@ fun PosterStudioScreen(
     if (showDiscardPrompt) {
         AlertDialog(
             onDismissRequest = { showDiscardPrompt = false },
-            containerColor = ViceColors.DeepAubergine,
-            title = { Text("Save changes to poster?", color = ViceColors.PrimaryText, fontFamily = EditorialSerifFamily) },
-            text = { Text("Your poster edits for $contactName haven't been saved yet.", color = ViceColors.SecondaryText, fontFamily = NeutralSansFamily) },
+            containerColor = LocalAuraPalette.current.deepSurface,
+            title = { Text("Save changes to poster?", style = accentStyle(LocalAuraPalette.current.primaryText), fontFamily = EditorialSerifFamily) },
+            text = { Text("Your poster edits for $contactName haven't been saved yet.", color = LocalAuraPalette.current.secondaryText, fontFamily = NeutralSansFamily) },
             confirmButton = {
                 TextButton({
                     showDiscardPrompt = false
@@ -721,7 +723,7 @@ fun PosterStudioScreen(
                         Text("Discard", color = ViceColors.EndCallRed)
                     }
                     TextButton({ showDiscardPrompt = false }) {
-                        Text("Keep editing", color = ViceColors.SecondaryText)
+                        Text("Keep editing", color = LocalAuraPalette.current.secondaryText)
                     }
                 }
             }
@@ -741,7 +743,7 @@ private fun StudioDockToolItem(
         modifier = modifier
             .heightIn(min = 50.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) ViceColors.InteractiveSurface else Color.Transparent)
+            .background(if (selected) LocalAuraPalette.current.interactiveSurface else Color.Transparent)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .semantics {
                 stateDescription = if (selected) "Selected" else "Not selected"
@@ -753,7 +755,7 @@ private fun StudioDockToolItem(
         LineIcon(
             iconRes = iconRes,
             contentDescription = null,
-            tint = if (selected) studioAccent else ViceColors.SecondaryText,
+            tint = if (selected) studioAccent else LocalAuraPalette.current.secondaryText,
             modifier = Modifier.size(18.dp)
         )
         Spacer(Modifier.height(3.dp))
@@ -762,7 +764,7 @@ private fun StudioDockToolItem(
             fontFamily = NeutralSansFamily,
             fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) studioAccent else studioInk,
+            style = accentStyle(if (selected) studioAccent else studioInk, enabled = selected),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -775,14 +777,14 @@ internal fun StudioChoice(label: String, selected: Boolean, action: () -> Unit) 
         Modifier
             .heightIn(min = 40.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) ViceColors.InteractiveSurface else Color.Transparent)
+            .background(if (selected) LocalAuraPalette.current.interactiveSurface else Color.Transparent)
             .selectable(selected, role = Role.RadioButton, onClick = action)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
-            color = if (selected) studioAccent else studioInk,
+            style = accentStyle(if (selected) studioAccent else studioInk, enabled = selected),
             fontFamily = NeutralSansFamily,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             fontSize = 12.5.sp,

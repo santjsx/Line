@@ -1,5 +1,6 @@
 package com.aura.phone.core.designsystem.components
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -46,6 +47,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import com.aura.phone.core.designsystem.theme.iconInk
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -95,7 +97,6 @@ import com.aura.phone.core.designsystem.theme.EditorialSerifFamily
 import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import com.aura.phone.core.designsystem.theme.LocalReducedMotion
 import com.aura.phone.core.designsystem.theme.NeutralSansFamily
-import com.aura.phone.core.designsystem.theme.ViceGradients
 import com.aura.phone.core.designsystem.theme.segmentedItemShape
 
 @Composable
@@ -130,7 +131,7 @@ fun EditorialScreenHeader(
                 fontSize = 28.sp,
                 lineHeight = 32.sp,
                 letterSpacing = (-0.5).sp,
-                color = palette.primaryText,
+                style = accentStyle(palette.primaryText),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -190,7 +191,7 @@ fun SegmentedSectionLabel(
             fontWeight = FontWeight.Medium,
             fontSize = 12.5.sp,
             letterSpacing = 0.2.sp,
-            color = palette.tertiaryText
+            style = accentStyle(palette.tertiaryText)
         )
         trailing?.invoke()
     }
@@ -520,7 +521,7 @@ fun MonochromePopupMenu(
                                     imageVector = item.icon,
                                     contentDescription = null,
                                     tint = palette.primaryText,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(20.dp).iconInk(palette.primaryText)
                                 )
                             }
                             Spacer(modifier = Modifier.width(14.dp))
@@ -571,7 +572,7 @@ fun SheetDetailHeader(
             fontWeight = FontWeight.Medium,
             fontSize = 26.sp,
             lineHeight = 31.sp,
-            color = palette.primaryText,
+            style = accentStyle(palette.primaryText),
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
@@ -661,7 +662,7 @@ fun SheetCircularAction(
             imageVector = icon,
             contentDescription = null,
             tint = fg,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(20.dp).iconInk(fg)
         )
     }
 }
@@ -703,7 +704,7 @@ private fun SheetCircularActionImpl(
             fontFamily = NeutralSansFamily,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            color = resolvedLabelFg,
+            style = accentStyle(resolvedLabelFg, enabled = enabled && resolvedLabelFg == palette.primaryText),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -807,7 +808,7 @@ fun SheetActionRow(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(19.dp)
+            modifier = Modifier.size(19.dp).iconInk(iconTint)
         )
     }
 }
@@ -970,7 +971,7 @@ fun VicePillButton(
                 fontFamily = NeutralSansFamily,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
-                color = fg,
+                style = accentStyle(fg, enabled = enabled && !emphasized && fg == palette.primaryText),
                 maxLines = 1,
                 softWrap = false
             )
@@ -1086,7 +1087,7 @@ fun ViceTopSegmentedPill(
                     fontFamily = NeutralSansFamily,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Medium,
-                    color = fg,
+                    style = accentStyle(fg, enabled = isSelected),
                     maxLines = 1,
                     softWrap = false
                 )

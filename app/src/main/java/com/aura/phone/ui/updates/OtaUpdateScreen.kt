@@ -1,5 +1,8 @@
 package com.aura.phone.ui.updates
 
+import com.aura.phone.core.designsystem.theme.Oled
+import com.aura.phone.core.designsystem.theme.isOled
+import com.aura.phone.core.designsystem.theme.accentStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -209,7 +212,7 @@ fun OtaUpdateScreen(
                         fontFamily = EditorialSerifFamily,
                         fontSize = 34.sp,
                         lineHeight = 40.sp,
-                        color = palette.primaryText
+                        style = accentStyle(palette.primaryText)
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -276,7 +279,7 @@ fun OtaUpdateScreen(
                                 text = "v${state.currentVersionName}",
                                 fontFamily = EditorialSerifFamily,
                                 fontSize = 30.sp,
-                                color = palette.primaryText
+                                style = accentStyle(palette.primaryText)
                             )
                             Text(
                                 text = state.currentPackageName,
@@ -403,14 +406,13 @@ fun OtaUpdateScreen(
                                         )
                                         Text(
                                             text = "${(animatedProgress * 100).toInt()}%",
-                                            style = TextStyle(
+                                            style = accentStyle(palette.primaryText, base = TextStyle(
                                                 fontFamily = NeutralSansFamily,
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 fontFeatureSettings = "tnum",
                                                 platformStyle = AuraPlatformTextStyle
-                                            ),
-                                            color = palette.primaryText
+                                            ))
                                         )
                                     }
                                     Box(
@@ -718,7 +720,7 @@ fun OtaUpdateScreen(
         AlertDialog(
             onDismissRequest = { showSourceDialog = false },
             containerColor = palette.bottomSheet,
-            title = { Text("Update source", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Update source", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Column(
                     modifier = Modifier.imePadding(),
@@ -818,7 +820,7 @@ private fun ReleaseSummaryMeta(release: OtaReleaseInfo) {
             fontFamily = NeutralSansFamily,
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
-            color = palette.primaryText,
+            style = accentStyle(palette.primaryText),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -961,7 +963,7 @@ fun UpdatePromptDialog(
                     .fillMaxWidth()
                     .height(2.dp)
                     .background(
-                        Brush.horizontalGradient(
+                        if (palette.isOled) Oled.signature else Brush.horizontalGradient(
                             listOf(
                                 palette.accentPeach.copy(alpha = 0.72f),
                                 palette.characterPink.copy(alpha = 0.6f),
@@ -982,7 +984,7 @@ fun UpdatePromptDialog(
                             fontFamily = EditorialSerifFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 20.sp,
-                            color = palette.primaryText
+                            style = accentStyle(palette.primaryText)
                         )
                         Text(
                             text = buildString {
@@ -1042,7 +1044,7 @@ fun UpdatePromptDialog(
                                     fontFamily = NeutralSansFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp,
-                                    color = Color(0xFF1F1622)
+                                    color = if (LocalAuraPalette.current.isOled) Color.Black else Color(0xFF1F1622)
                                 )
                             }
                         }
@@ -1065,19 +1067,18 @@ fun UpdatePromptDialog(
                                 fontFamily = EditorialSerifFamily,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 19.sp,
-                                color = palette.primaryText
+                                style = accentStyle(palette.primaryText)
                             )
                             if (hasKnownTotal) {
                                 Text(
                                     text = "${(animatedProgress * 100).toInt()}%",
-                                    style = TextStyle(
+                                    style = accentStyle(palette.accentPeach, base = TextStyle(
                                         fontFamily = NeutralSansFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,
                                         fontFeatureSettings = "tnum",
                                         platformStyle = AuraPlatformTextStyle
-                                    ),
-                                    color = palette.accentPeach
+                                    ))
                                 )
                             }
                         }
@@ -1102,7 +1103,7 @@ fun UpdatePromptDialog(
                                         .height(5.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            Brush.horizontalGradient(
+                                            if (palette.isOled) Oled.sunset else Brush.horizontalGradient(
                                                 listOf(palette.characterPink, palette.accentPeach)
                                             )
                                         )
@@ -1180,7 +1181,7 @@ fun UpdatePromptDialog(
                                     fontFamily = EditorialSerifFamily,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 18.sp,
-                                    color = palette.primaryText
+                                    style = accentStyle(palette.primaryText)
                                 )
                                 Text(
                                     text = "Checking package signature and integrity",
@@ -1198,7 +1199,7 @@ fun UpdatePromptDialog(
                             fontFamily = EditorialSerifFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 20.sp,
-                            color = palette.primaryText
+                            style = accentStyle(palette.primaryText)
                         )
                         Text(
                             text = "Line v${phase.release.versionName} passed integrity and signature verification.",
@@ -1277,7 +1278,7 @@ fun UpdatePromptDialog(
                                     fontFamily = EditorialSerifFamily,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 18.sp,
-                                    color = palette.primaryText
+                                    style = accentStyle(palette.primaryText)
                                 )
                                 Text(
                                     text = phase.message,
@@ -1376,7 +1377,7 @@ private fun ReleaseNotesCardSection(display: OtaReleaseNotesDisplay) {
                     fontFamily = NeutralSansFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
-                    color = palette.primaryText
+                    style = accentStyle(palette.primaryText)
                 )
                 if (!display.dateLabel.isNullOrBlank()) {
                     Text(

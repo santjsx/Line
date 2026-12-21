@@ -1,5 +1,6 @@
 package com.aura.phone.ui.search
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -248,7 +249,7 @@ fun SearchScreen(
                         fontFamily = NeutralSansFamily,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = palette.primaryText
+                        style = accentStyle(palette.primaryText)
                     )
                 }
             }

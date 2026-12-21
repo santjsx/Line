@@ -1,5 +1,6 @@
 package com.aura.phone.ui.call
 
+import com.aura.phone.core.designsystem.theme.Oled
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.animation.animateColorAsState
@@ -86,6 +87,20 @@ data class CallControlPalette(
             incomingBackdropInk = ViceColors.SecondaryText,
             isLightPanel = false
         )
+
+        val OledDefault = with(Oled.palette) {
+            Default.copy(
+                panelBg = deepSurface, chipBg = primarySurface, chipSelectedBg = interactiveSurface,
+                chipDisabledBg = background, inkPrimary = primaryText, inkSecondary = secondaryText,
+                inkDisabled = tertiaryText.copy(alpha = 0.5f),
+                pillDefaultBg = primarySurface, pillDefaultFg = primaryText,
+                pillSelectedBg = primaryText, pillSelectedFg = background,
+                handleBg = primaryText, handleIconTint = background, handleBorderTint = primaryText,
+                ringAccent = accentOrchid, accentPrimary = characterPink, speakerAccent = speakerLavender,
+                bluetoothAccent = bluetoothCyan, muteAccent = muteRose, holdAccent = holdAmber,
+                incomingBackdropInk = secondaryText
+            )
+        }
 
         fun fromPosterSync(poster: ContactPoster?): CallControlPalette {
             if (poster == null) return Default

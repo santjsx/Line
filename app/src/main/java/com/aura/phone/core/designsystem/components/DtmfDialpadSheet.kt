@@ -1,5 +1,7 @@
 package com.aura.phone.core.designsystem.components
 
+import com.aura.phone.core.designsystem.theme.accentStyle
+import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -41,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.phone.core.designsystem.theme.EditorialSerifFamily
 import com.aura.phone.core.designsystem.theme.NeutralSansFamily
-import com.aura.phone.core.designsystem.theme.ViceColors
 
 data class KeypadKey(val digit: Char, val letters: String = "")
 
@@ -69,8 +70,8 @@ fun DtmfDialpadSheet(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    0f to ViceColors.DeepAubergine.copy(alpha = 0.84f),
-                    1f to ViceColors.MidnightInk
+                    0f to LocalAuraPalette.current.deepSurface.copy(alpha = 0.84f),
+                    1f to LocalAuraPalette.current.callBackground
                 )
             )
             .verticalScroll(rememberScrollState())
@@ -93,7 +94,7 @@ fun DtmfDialpadSheet(
                 text = "Keypad",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
-                color = ViceColors.PrimaryText
+                style = accentStyle(LocalAuraPalette.current.primaryText)
             )
 
             Box(
@@ -110,7 +111,7 @@ fun DtmfDialpadSheet(
                     fontSize = 20.sp,
                     lineHeight = 24.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (dialedDigits.isBlank()) Color.Transparent else ViceColors.SunsetPeach,
+                    color = if (dialedDigits.isBlank()) Color.Transparent else LocalAuraPalette.current.accentPeach,
                     letterSpacing = 2.sp
                 )
             }
@@ -120,7 +121,7 @@ fun DtmfDialpadSheet(
                     text = "Hide",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = ViceColors.SunsetPeach
+                    color = LocalAuraPalette.current.accentPeach
                 )
             }
         }
@@ -191,7 +192,7 @@ fun DtmfDialpadButton(
                 fontFamily = EditorialSerifFamily,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
-                color = ViceColors.PrimaryText,
+                style = accentStyle(LocalAuraPalette.current.primaryText),
                 lineHeight = 28.sp
             )
             if (key.letters.isNotBlank()) {
@@ -200,7 +201,7 @@ fun DtmfDialpadButton(
                     fontFamily = NeutralSansFamily,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Medium,
-                    color = ViceColors.SecondaryText,
+                    color = LocalAuraPalette.current.secondaryText,
                     letterSpacing = 1.sp
                 )
             }

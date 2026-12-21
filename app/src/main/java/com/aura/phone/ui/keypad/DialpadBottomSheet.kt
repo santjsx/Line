@@ -2,6 +2,7 @@
 
 package com.aura.phone.ui.keypad
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -424,7 +425,7 @@ fun DialpadBottomSheetOverlay(
                                         fontFamily = NeutralSansFamily,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isSelected) palette.selectedNavText else palette.secondaryText,
+                                        style = accentStyle(if (isSelected) palette.selectedNavText else palette.secondaryText, enabled = isSelected),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -966,7 +967,7 @@ private fun SunsetTypeDialpadKey(
         ) {
             Text(
                 text = key.digit.toString(),
-                style = TextStyle(
+                style = accentStyle(palette.primaryText, base = TextStyle(
                     fontFamily = EditorialSerifFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 32.sp,
@@ -974,8 +975,7 @@ private fun SunsetTypeDialpadKey(
                     letterSpacing = (-0.5).sp,
                     fontFeatureSettings = "tnum",
                     platformStyle = AuraPlatformTextStyle
-                ),
-                color = palette.primaryText,
+                )),
                 maxLines = 1
             )
             // Reserve the same scaled label height even on keys without letters.

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aura.phone.core.contacts.ContactResolutionState
 import com.aura.phone.core.designsystem.theme.AuraTheme
+import com.aura.phone.core.designsystem.theme.ThemeMode
 import com.aura.phone.core.model.AudioEndpointInfo
 import com.aura.phone.core.model.AudioRoute
 import com.aura.phone.core.model.CallCapabilities
@@ -48,7 +49,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-class CallerUiRedesignTest {
+class OledCallerUiRedesignTest : CallerUiRedesignTest() {
+    override val theme = ThemeMode.OLED_GRADIENT
+}
+
+open class CallerUiRedesignTest {
+    protected open val theme = ThemeMode.VICE_CITY
+    private val prefix get() = InstrumentationRegistry.getArguments().getString("capturePrefix", "") +
+        if (theme == ThemeMode.VICE_CITY) "" else "oled_"
+
 
     @get:Rule
     val composeRule = createComposeRule()
@@ -66,7 +75,7 @@ class CallerUiRedesignTest {
             composeRule.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap()
         }
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "$name.png")
+            put(MediaStore.Images.Media.DISPLAY_NAME, "${prefix}$name.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
             put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/aura_redesign")
         }
@@ -100,7 +109,7 @@ class CallerUiRedesignTest {
         var closeClicks by mutableIntStateOf(0)
 
         composeRule.setContent {
-            AuraTheme(reducedMotion = true) {
+            AuraTheme(themeMode = theme, reducedMotion = true) {
                 UnifiedCallScreen(
                     call = callState,
                     isMuted = false,
@@ -257,7 +266,7 @@ class CallerUiRedesignTest {
             state = CallState.ACTIVE,
             isIncoming = false,
             simAccount = SimAccount("s1", "SIM 1", 0),
-            connectTimeMillis = System.currentTimeMillis() - 65_000L,
+            connectTimeMillis = 0L,
             capabilities = CallCapabilities(canHold = true, canMute = true, canSwap = true, canMerge = true),
             conferenceParticipants = listOf(
                 ConferenceParticipant("p1", "Jason Duval", "+1 305 555 0101", canSeparate = true, canDisconnect = true),
@@ -286,7 +295,7 @@ class CallerUiRedesignTest {
         )
 
         composeRule.setContent {
-            AuraTheme(reducedMotion = true) {
+            AuraTheme(themeMode = theme, reducedMotion = true) {
                 UnifiedCallScreen(
                     call = if (isIncomingWaiting) waitingIncoming else primaryActive,
                     secondaryCall = heldSecondary,
@@ -316,12 +325,13 @@ class CallerUiRedesignTest {
         // 1. Multi-call held + conference Horizon controls
         composeRule.waitForIdle()
         composeRule.onNodeWithText("On hold · Boobie Ike").assertIsDisplayed()
+        // The callbacks only count taps. Capture the resting controls before platform ripples start.
+        saveScreenshot("caller_07_multicall_conference")
         composeRule.onNodeWithText("Swap calls").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("Merge").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("Manage conference (2)").assertIsDisplayed()
         assertEquals(1, swapClicks)
         assertEquals(1, mergeClicks)
-        saveScreenshot("caller_07_multicall_conference")
 
         // 2. Open Audio Route / Bluetooth selector sheet
         composeRule.onNodeWithTag("call_control_speaker").performClick()
@@ -367,7 +377,7 @@ class CallerUiRedesignTest {
         )
 
         composeRule.setContent {
-            AuraTheme(reducedMotion = true) {
+            AuraTheme(themeMode = theme, reducedMotion = true) {
                 val baseDensity = LocalDensity.current
                 CompositionLocalProvider(
                     LocalDensity provides Density(baseDensity.density, fontScale = 1.35f)

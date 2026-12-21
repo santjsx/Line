@@ -1,5 +1,6 @@
 package com.aura.phone.ui.voicemail
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.media.MediaPlayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -159,7 +160,7 @@ fun VoicemailScreen(
                     fontFamily = ManropeDisplayFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 32.sp,
-                    color = palette.primaryText
+                    style = accentStyle(palette.primaryText)
                 )
             }
 
@@ -193,7 +194,7 @@ fun VoicemailScreen(
                                 fontFamily = NeutralSansFamily,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = palette.primaryText
+                                style = accentStyle(palette.primaryText)
                             )
                             Text(
                                 text = customVoicemailNumber.ifBlank { "Carrier default access number" },
@@ -247,7 +248,7 @@ fun VoicemailScreen(
                                 fontFamily = NeutralSansFamily,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = palette.primaryText,
+                                style = accentStyle(palette.primaryText),
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(6.dp))
@@ -326,7 +327,7 @@ fun VoicemailScreen(
                                             fontFamily = NeutralSansFamily,
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = palette.primaryText,
+                                            style = accentStyle(palette.primaryText),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -382,7 +383,7 @@ fun VoicemailScreen(
         AlertDialog(
             onDismissRequest = { showNumberDialog = false },
             containerColor = palette.bottomSheet,
-            title = { Text("Voicemail number", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Voicemail number", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Column {
                     Text(

@@ -1,5 +1,6 @@
 package com.aura.phone.ui.contacts
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -104,7 +105,7 @@ fun AddNumberOptionsSheet(
                 text = "Save number",
                 fontFamily = EditorialSerifFamily,
                 fontSize = 24.sp,
-                color = palette.primaryText,
+                style = accentStyle(palette.primaryText),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -147,7 +148,7 @@ fun AddNumberOptionsSheet(
                             fontFamily = NeutralSansFamily,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
-                            color = palette.primaryText,
+                            style = accentStyle(palette.primaryText),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -179,7 +180,7 @@ fun AddNumberOptionsSheet(
                             fontFamily = NeutralSansFamily,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
-                            color = palette.primaryText,
+                            style = accentStyle(palette.primaryText),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -237,7 +238,7 @@ fun SelectExistingContactSheet(
                         fontFamily = EditorialSerifFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 22.sp,
-                        color = palette.primaryText,
+                        style = accentStyle(palette.primaryText),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -272,7 +273,7 @@ fun SelectExistingContactSheet(
                         text = "Contacts permission required",
                         fontFamily = NeutralSansFamily,
                         fontSize = 15.sp,
-                        color = palette.primaryText
+                        style = accentStyle(palette.primaryText)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     VicePillButton(
@@ -370,7 +371,7 @@ fun SelectExistingContactSheet(
                                             fontFamily = NeutralSansFamily,
                                             fontWeight = FontWeight.Medium,
                                             fontSize = 15.5.sp,
-                                            color = palette.primaryText,
+                                            style = accentStyle(palette.primaryText),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )

@@ -2,6 +2,7 @@
 
 package com.aura.phone.ui.keypad
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -89,7 +90,6 @@ import com.aura.phone.core.designsystem.theme.EditorialSerifFamily
 import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import com.aura.phone.core.designsystem.theme.LocalReducedMotion
 import com.aura.phone.core.designsystem.theme.NeutralSansFamily
-import com.aura.phone.core.designsystem.theme.ViceColors
 import com.aura.phone.core.designsystem.theme.vicePageBackground
 import com.aura.phone.core.model.SimAccount
 import com.aura.phone.core.model.T9MatchResult
@@ -288,7 +288,7 @@ fun KeypadScreen(
                                     fontFamily = NeutralSansFamily,
                                     fontSize = 12.sp,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) palette.primaryText else palette.secondaryText
+                                    style = accentStyle(if (isSelected) palette.primaryText else palette.secondaryText, enabled = isSelected)
                                 )
                             }
                         }
@@ -593,15 +593,14 @@ private fun AppleKeypadDigitButton(
         ) {
             Text(
                 text = key.digit.toString(),
-                style = TextStyle(
+                style = accentStyle(palette.primaryText, base = TextStyle(
                     fontFamily = EditorialSerifFamily,
                     fontSize = 32.sp,
                     fontWeight = FontWeight.Normal,
                     lineHeight = 34.sp,
                     fontFeatureSettings = "tnum",
                     platformStyle = AuraPlatformTextStyle
-                ),
-                color = palette.primaryText
+                ))
             )
             if (subText.isNotBlank()) {
                 Text(

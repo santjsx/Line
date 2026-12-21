@@ -1,5 +1,6 @@
 package com.aura.phone.ui.settings
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.annotation.TargetApi
 import android.app.Activity
 import android.app.LocaleManager
@@ -22,6 +23,14 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.graphics.SolidColor
+import com.aura.phone.core.designsystem.theme.Oled
+import com.aura.phone.core.designsystem.theme.ThemeMode
+import com.aura.phone.core.designsystem.theme.ViceGradients
+import com.aura.phone.core.designsystem.theme.palette
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -133,7 +142,7 @@ fun SettingsScreen(
     val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
     val app = context.applicationContext as AuraApplication
-    val settings by settingsRepository.settings.collectAsState(initial = AppSettings())
+    val settings by settingsRepository.settings.collectAsState(initial = AppSettings(themeMode = settingsRepository.currentTheme))
     val scope = rememberCoroutineScope()
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -225,7 +234,7 @@ fun SettingsScreen(
             onDismissRequest = { showVoicemailDialog = false },
             containerColor = palette.bottomSheet,
             title = {
-                Text("Voicemail number", fontFamily = EditorialSerifFamily, color = palette.primaryText)
+                Text("Voicemail number", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText))
             },
             text = {
                 Column {
@@ -258,7 +267,7 @@ fun SettingsScreen(
                         showVoicemailDialog = false
                     }
                 }) {
-                    Text("Save", color = palette.primaryText, fontWeight = FontWeight.SemiBold)
+                    Text("Save", style = accentStyle(palette.primaryText), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -338,6 +347,22 @@ private fun SettingsMainListContent(
         )
     }
 
+    var showTheme by rememberSaveable { mutableStateOf(false) }
+    val themeScope = rememberCoroutineScope()
+    if (showTheme) {
+        ThemeDialog(settings.themeMode, { showTheme = false }) { mode ->
+            themeScope.launch {
+                settingsRepository.setThemeMode(mode)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && context is Activity) {
+                    // Android stores this override for subsequent cold starts. Zero restores the manifest.
+                    context.splashScreen.setSplashScreenTheme(
+                        if (mode == ThemeMode.OLED_GRADIENT) R.style.Theme_AURAPhone_Oled else 0
+                    )
+                }
+            }
+            showTheme = false
+        }
+    }
     val groups = remember(settings, languageDesc) {
         listOf(
             SettingsGroupModel(
@@ -386,6 +411,9 @@ private fun SettingsMainListContent(
                             onOpenPosterStudio
                         )
                     )
+                    add(SettingsEntry("Theme", settings.themeMode.label, R.drawable.ic_line_style) {
+                        showTheme = true
+                    })
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         add(
                             SettingsEntry(
@@ -528,7 +556,7 @@ private fun SettingsMainListContent(
                     fontSize = 28.sp,
                     lineHeight = 32.sp,
                     letterSpacing = (-0.5).sp,
-                    color = palette.primaryText,
+                    style = accentStyle(palette.primaryText),
                     modifier = Modifier.padding(bottom = 2.dp)
                 )
             }
@@ -701,7 +729,7 @@ internal fun AppLanguageFallbackDialog(
             Text(
                 text = "App language",
                 fontFamily = EditorialSerifFamily,
-                color = palette.primaryText
+                style = accentStyle(palette.primaryText)
             )
         },
         text = {
@@ -725,7 +753,7 @@ internal fun AppLanguageFallbackDialog(
                                 fontFamily = NeutralSansFamily,
                                 fontSize = 15.sp,
                                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                                color = palette.primaryText
+                                style = accentStyle(palette.primaryText, enabled = selected)
                             )
                             if (option.tag != null && option.englishLabel != option.nativeLabel) {
                                 Text(
@@ -760,5 +788,50 @@ internal fun AppLanguageFallbackDialog(
                 Text("Cancel", color = palette.secondaryText)
             }
         }
+    )
+}
+
+@Composable
+private fun ThemeDialog(selected: ThemeMode, dismiss: () -> Unit, select: (ThemeMode) -> Unit) {
+    val palette = LocalAuraPalette.current
+    AlertDialog(
+        onDismissRequest = dismiss,
+        containerColor = palette.bottomSheet,
+        title = { Text("Theme", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                ThemeMode.entries.forEach { mode ->
+                    val preview = mode.palette
+                    val oled = mode == ThemeMode.OLED_GRADIENT
+                    Row(
+                        Modifier.fillMaxWidth().selectable(
+                            selected = selected == mode, role = Role.RadioButton, onClick = { select(mode) }
+                        ).padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            Modifier.size(54.dp, 42.dp).clip(RoundedCornerShape(9.dp))
+                                .background(if (oled) SolidColor(preview.background) else ViceGradients.pageCanvasBrush)
+                                .padding(6.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Box(Modifier.size(28.dp, 5.dp).background(
+                                if (oled) Oled.signature else SolidColor(preview.primaryText), CircleShape
+                            ))
+                            Row(Modifier.fillMaxWidth().background(preview.floatingNav, CircleShape).padding(3.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween) {
+                                listOf(preview.characterPink, preview.incomingMint, preview.missedCallRed).forEach {
+                                    Box(Modifier.size(6.dp).background(it, CircleShape))
+                                }
+                            }
+                        }
+                        Text(mode.label, Modifier.weight(1f).padding(horizontal = 10.dp),
+                            style = accentStyle(palette.primaryText, enabled = selected == mode))
+                        RadioButton(selected == mode, onClick = null)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = dismiss) { Text("Cancel") } }
     )
 }

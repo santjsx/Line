@@ -1,5 +1,6 @@
 package com.aura.phone.ui.reminders
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,7 +87,7 @@ fun RemindersBottomSheet(
                         text = "Reminders (${reminders.size})",
                         fontFamily = EditorialSerifFamily,
                         fontSize = 24.sp,
-                        color = palette.primaryText
+                        style = accentStyle(palette.primaryText)
                     )
                 }
 
@@ -176,7 +177,7 @@ private fun ReminderRow(
                 fontFamily = NeutralSansFamily,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
-                color = palette.primaryText
+                style = accentStyle(palette.primaryText, enabled = !reminder.contactName.isNullOrBlank())
             )
             if (reminder.contactName != null) {
                 Text(reminder.number, fontFamily = NeutralSansFamily, fontSize = 12.sp, color = palette.secondaryText)

@@ -2,6 +2,7 @@ package com.aura.phone.core.designsystem.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.material3.Icon
+import com.aura.phone.core.designsystem.theme.iconInk
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -22,6 +23,6 @@ fun LineIcon(
         painter = painterResource(id = iconRes),
         contentDescription = contentDescription,
         tint = tint,
-        modifier = modifier
+        modifier = modifier.iconInk(tint)
     )
 }

@@ -1,5 +1,6 @@
 package com.aura.phone.ui.favorites
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -181,7 +182,7 @@ fun FavoritesScreen(
                 fontFamily = NeutralSansFamily,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = palette.primaryText
+                style = accentStyle(palette.primaryText)
             )
 
             if (isEditMode) {
@@ -215,7 +216,7 @@ fun FavoritesScreen(
                         fontFamily = NeutralSansFamily,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Medium,
-                        color = palette.primaryText
+                        style = accentStyle(palette.primaryText)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -368,7 +369,7 @@ fun FavoritesScreen(
                         fontFamily = EditorialSerifFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 22.sp,
-                        color = palette.primaryText,
+                        style = accentStyle(palette.primaryText),
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = { showFavoritePicker = false }, modifier = Modifier.size(48.dp)) {
@@ -417,7 +418,7 @@ fun FavoritesScreen(
                                     fontFamily = NeutralSansFamily,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 15.sp,
-                                    color = palette.primaryText,
+                                    style = accentStyle(palette.primaryText),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -565,7 +566,7 @@ fun FavoriteListRow(
                 fontFamily = NeutralSansFamily,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
-                color = palette.primaryText,
+                style = accentStyle(palette.primaryText),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

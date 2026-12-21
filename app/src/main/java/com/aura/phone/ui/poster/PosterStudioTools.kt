@@ -1,5 +1,7 @@
 package com.aura.phone.ui.poster
 
+import com.aura.phone.core.designsystem.theme.accentStyle
+import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -106,7 +108,7 @@ private fun SegmentedChoiceBar(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(ViceColors.PrimarySurface)
+            .background(LocalAuraPalette.current.primarySurface)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -116,7 +118,7 @@ private fun SegmentedChoiceBar(
                     .weight(1f)
                     .heightIn(min = 34.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (selected) ViceColors.InteractiveSurface else Color.Transparent)
+                    .background(if (selected) LocalAuraPalette.current.interactiveSurface else Color.Transparent)
                     .selectable(selected = selected, role = Role.RadioButton) { onSelect(index) }
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
@@ -126,7 +128,7 @@ private fun SegmentedChoiceBar(
                     fontFamily = NeutralSansFamily,
                     fontSize = 12.5.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) studioAccent else studioInk,
+                    style = accentStyle(if (selected) studioAccent else studioInk, enabled = selected),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -142,7 +144,7 @@ private fun ActionChipButton(
     highlighted: Boolean = false,
     onClick: () -> Unit
 ) {
-    val bg = if (highlighted) ViceColors.InteractiveSurface else ViceColors.PrimarySurface
+    val bg = if (highlighted) LocalAuraPalette.current.interactiveSurface else LocalAuraPalette.current.primarySurface
     Row(
         modifier = Modifier
             .heightIn(min = 42.dp)
@@ -157,7 +159,7 @@ private fun ActionChipButton(
             LineIcon(
                 iconRes = iconRes,
                 contentDescription = null,
-                tint = if (highlighted) studioAccent else ViceColors.SecondaryText,
+                tint = if (highlighted) studioAccent else LocalAuraPalette.current.secondaryText,
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -166,7 +168,7 @@ private fun ActionChipButton(
             fontFamily = NeutralSansFamily,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,
-            color = ViceColors.PrimaryText
+            color = LocalAuraPalette.current.primaryText
         )
     }
 }
@@ -208,7 +210,7 @@ private fun Adjustment(
             Text(
                 text = label,
                 fontFamily = NeutralSansFamily,
-                color = ViceColors.SecondaryText,
+                color = LocalAuraPalette.current.secondaryText,
                 fontSize = 12.5.sp,
                 modifier = Modifier.weight(1f)
             )
@@ -291,7 +293,7 @@ private fun Adjustment(
                     .offset { IntOffset((maxOffset * fraction).roundToInt().coerceIn(0, maxOffset), 0) }
                     .size(thumbSize)
                     .clip(CircleShape)
-                    .background(ViceColors.PrimaryText)
+                    .background(LocalAuraPalette.current.primaryText)
                     .border(1.5.dp, studioAccent, CircleShape)
             )
         }
@@ -312,7 +314,7 @@ internal fun CuratedColorEditor(
         val hex = "#" + rgb.toString(16).padStart(6, '0').uppercase()
         AlertDialog(
             onDismissRequest = { picking = false },
-            containerColor = ViceColors.DeepAubergine,
+            containerColor = LocalAuraPalette.current.deepSurface,
             title = { Text("Custom color", color = studioInk) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -350,17 +352,17 @@ internal fun CuratedColorEditor(
             Text(
                 text = label,
                 fontFamily = NeutralSansFamily,
-                color = ViceColors.SecondaryText,
+                color = LocalAuraPalette.current.secondaryText,
                 fontSize = 12.5.sp
             )
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(ViceColors.PrimarySurface)
+                    .background(LocalAuraPalette.current.primarySurface)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("#", color = ViceColors.MutedText, fontSize = 12.5.sp)
+                Text("#", color = LocalAuraPalette.current.tertiaryText, fontSize = 12.5.sp)
                 BasicTextField(
                     value = entry,
                     onValueChange = { value ->
@@ -501,7 +503,7 @@ internal fun PhotoTools(poster: ContactPoster, vm: PosterStudioViewModel, pick: 
                 text = "Select a personal photograph to frame, pan, and zoom.",
                 fontFamily = NeutralSansFamily,
                 fontSize = 12.5.sp,
-                color = ViceColors.SecondaryText
+                color = LocalAuraPalette.current.secondaryText
             )
         } else {
             fun framed(x: Float = bg.focalX ?: 0.5f, y: Float = bg.focalY ?: 0.5f) =
@@ -587,7 +589,7 @@ internal fun BackgroundTools(poster: ContactPoster, vm: PosterStudioViewModel, p
                     fontFamily = NeutralSansFamily,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (poster.presetId == "vice_city") ViceColors.MutedText else studioAccent
+                    color = if (poster.presetId == "vice_city") LocalAuraPalette.current.tertiaryText else studioAccent
                 )
             }
         }
@@ -643,7 +645,7 @@ internal fun BackgroundTools(poster: ContactPoster, vm: PosterStudioViewModel, p
                                 fontSize = 10.5.sp,
                                 lineHeight = 13.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (active) studioAccent else ViceColors.SecondaryText,
+                                color = if (active) studioAccent else LocalAuraPalette.current.secondaryText,
                                 maxLines = 2,
                                 textAlign = TextAlign.Center
                             )
@@ -656,7 +658,7 @@ internal fun BackgroundTools(poster: ContactPoster, vm: PosterStudioViewModel, p
                         text = "Position",
                         fontFamily = NeutralSansFamily,
                         fontSize = 11.5.sp,
-                        color = ViceColors.MutedText
+                        color = LocalAuraPalette.current.tertiaryText
                     )
                     SegmentedChoiceBar(
                         options = listOf("Top" to (stop == 0), "Middle" to (stop == 1), "Bottom" to (stop == 2)),
@@ -668,7 +670,7 @@ internal fun BackgroundTools(poster: ContactPoster, vm: PosterStudioViewModel, p
                         text = "Direction",
                         fontFamily = NeutralSansFamily,
                         fontSize = 11.5.sp,
-                        color = ViceColors.MutedText
+                        color = LocalAuraPalette.current.tertiaryText
                     )
                     SegmentedChoiceBar(
                         options = listOf("Vertical" to !bg.horizontal, "Horizontal" to bg.horizontal),
@@ -723,7 +725,7 @@ internal fun AdjustTools(poster: ContactPoster, vm: PosterStudioViewModel, pick:
                 text = "Fine image adjustments apply when a photo is selected.",
                 fontFamily = NeutralSansFamily,
                 fontSize = 12.5.sp,
-                color = ViceColors.SecondaryText
+                color = LocalAuraPalette.current.secondaryText
             )
             ActionChipButton(
                 label = "Choose photo",
@@ -806,20 +808,20 @@ internal fun TextTools(poster: ContactPoster, vm: PosterStudioViewModel) {
                 .fillMaxWidth()
                 .heightIn(min = 42.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(ViceColors.PrimarySurface)
+                .background(LocalAuraPalette.current.primarySurface)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             LineIcon(
                 iconRes = R.drawable.ic_line_search,
                 contentDescription = null,
-                tint = ViceColors.MutedText,
+                tint = LocalAuraPalette.current.tertiaryText,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(8.dp))
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) {
-                    Text("Search typefaces", color = ViceColors.MutedText, fontSize = 13.5.sp)
+                    Text("Search typefaces", color = LocalAuraPalette.current.tertiaryText, fontSize = 13.5.sp)
                 }
                 BasicTextField(
                     value = query,
@@ -847,7 +849,7 @@ internal fun TextTools(poster: ContactPoster, vm: PosterStudioViewModel) {
             }
         }
         if (fonts.isEmpty()) {
-            Text("No matching typefaces", color = ViceColors.SecondaryText, fontSize = 12.5.sp)
+            Text("No matching typefaces", color = LocalAuraPalette.current.secondaryText, fontSize = 12.5.sp)
         } else {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(fonts, key = { it.name }) { font ->
@@ -856,7 +858,7 @@ internal fun TextTools(poster: ContactPoster, vm: PosterStudioViewModel) {
                         modifier = Modifier
                             .heightIn(min = 42.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) ViceColors.InteractiveSurface else ViceColors.PrimarySurface)
+                            .background(if (selected) LocalAuraPalette.current.interactiveSurface else LocalAuraPalette.current.primarySurface)
                             .clickable(role = Role.RadioButton) {
                                 set(
                                     t.copy(
@@ -873,7 +875,7 @@ internal fun TextTools(poster: ContactPoster, vm: PosterStudioViewModel) {
                             text = font.name,
                             fontFamily = FontCatalog.getFontFamily(font.name),
                             fontSize = 14.5.sp,
-                            color = if (selected) studioAccent else studioInk,
+                            style = accentStyle(if (selected) studioAccent else studioInk, enabled = selected),
                             maxLines = 1
                         )
                     }
@@ -906,12 +908,12 @@ internal fun TextTools(poster: ContactPoster, vm: PosterStudioViewModel) {
                 fontFamily = NeutralSansFamily,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = ViceColors.SecondaryText
+                color = LocalAuraPalette.current.secondaryText
             )
             LineIcon(
                 iconRes = R.drawable.ic_line_chevron_down,
                 contentDescription = if (advancedExpanded) "Collapse advanced typography" else "Expand advanced typography",
-                tint = ViceColors.MutedText,
+                tint = LocalAuraPalette.current.tertiaryText,
                 modifier = Modifier
                     .size(18.dp)
                     .rotate(if (advancedExpanded) 180f else 0f)
@@ -947,7 +949,7 @@ internal fun LayoutTools(poster: ContactPoster, vm: PosterStudioViewModel) {
             text = "Alignment",
             fontFamily = NeutralSansFamily,
             fontSize = 12.sp,
-            color = ViceColors.MutedText
+            color = LocalAuraPalette.current.tertiaryText
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -973,7 +975,7 @@ internal fun LayoutTools(poster: ContactPoster, vm: PosterStudioViewModel) {
             text = "Vertical position",
             fontFamily = NeutralSansFamily,
             fontSize = 12.sp,
-            color = ViceColors.MutedText
+            color = LocalAuraPalette.current.tertiaryText
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1018,7 +1020,7 @@ private fun LayoutThumbnailOption(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) ViceColors.InteractiveSurface else ViceColors.PrimarySurface)
+            .background(if (selected) LocalAuraPalette.current.interactiveSurface else LocalAuraPalette.current.primarySurface)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1027,7 +1029,7 @@ private fun LayoutThumbnailOption(
             modifier = Modifier
                 .size(width = 44.dp, height = 28.dp)
                 .clip(RoundedCornerShape(5.dp))
-                .background(ViceColors.MidnightInk.copy(alpha = 0.65f))
+                .background(LocalAuraPalette.current.callBackground.copy(alpha = 0.65f))
                 .padding(4.dp)
         ) {
             Box(
@@ -1035,7 +1037,7 @@ private fun LayoutThumbnailOption(
                     .align(indicatorAlignment)
                     .size(width = 18.dp, height = 3.dp)
                     .clip(CircleShape)
-                    .background(if (selected) studioAccent else ViceColors.SecondaryText)
+                    .background(if (selected) studioAccent else LocalAuraPalette.current.secondaryText)
             )
         }
         Spacer(Modifier.height(5.dp))
@@ -1044,7 +1046,7 @@ private fun LayoutThumbnailOption(
             fontFamily = NeutralSansFamily,
             fontSize = 11.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) studioAccent else studioInk,
+            style = accentStyle(if (selected) studioAccent else studioInk, enabled = selected),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

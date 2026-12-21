@@ -1,5 +1,8 @@
 package com.aura.phone.ui.call
 
+import com.aura.phone.core.designsystem.theme.accentStyle
+import com.aura.phone.core.designsystem.theme.isOled
+import com.aura.phone.core.designsystem.theme.Oled
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -185,7 +188,7 @@ fun CallScreenBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(ViceColors.MidnightPlum)
+            .background(LocalAuraPalette.current.callBackground)
     ) {
         when {
             customPhotoExists && !customPhotoPath.isNullOrBlank() -> {
@@ -230,6 +233,7 @@ fun CallScreenBackground(
                 )
                 VicePosterContrastScrim(subtle = true)
             }
+            LocalAuraPalette.current.isOled -> Unit
             else -> {
                 // Seamless Vice City twilight horizon: calm, static atmospheric depth without flashing/pulsing.
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -290,7 +294,7 @@ private fun VicePosterContrastScrim(subtle: Boolean = false) {
 @Composable
 fun CallStatusIndicator(
     state: CallState,
-    textColor: Color = ViceColors.PrimaryText,
+    textColor: Color = LocalAuraPalette.current.primaryText,
     modifier: Modifier = Modifier,
     needsAccountSelection: Boolean = false,
     disconnectReason: String? = null
@@ -313,7 +317,7 @@ fun CallStatusIndicator(
         label = "CallStatusAccent"
     )
     val labelTint = when {
-        needsAccountSelection || state == CallState.DIALING -> ViceColors.SunsetPeach
+        needsAccountSelection || state == CallState.DIALING -> LocalAuraPalette.current.accentPeach
         state == CallState.DISCONNECTED || state == CallState.DISCONNECTING -> textColor.copy(alpha = 0.72f)
         else -> textColor
     }
@@ -366,7 +370,7 @@ internal fun CallStatusPill(
 internal fun CallStatusHeaderBar(
     call: CallSnapshot,
     frozenDurationSeconds: Long?,
-    timerColor: Color = ViceColors.PrimaryText,
+    timerColor: Color = LocalAuraPalette.current.primaryText,
     showHorizonDivider: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -396,7 +400,7 @@ internal fun CallStatusHeaderBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(0.6.dp)
-                    .background(ViceGradients.artDecoHairline(alpha = 0.28f))
+                    .background(if (LocalAuraPalette.current.isOled) Oled.sunset else ViceGradients.artDecoHairline(alpha = 0.28f))
             )
         }
     }
@@ -431,7 +435,7 @@ internal fun SimChipBadge(
                 modifier = Modifier
                     .size(4.dp)
                     .clip(CircleShape)
-                    .background(ViceColors.SunsetPeach.copy(alpha = 0.78f))
+                    .background(LocalAuraPalette.current.accentPeach.copy(alpha = 0.78f))
             )
         }
         Text(
@@ -517,7 +521,7 @@ fun CallSpamNoticeSlot(
 fun CallDurationText(
     call: CallSnapshot,
     frozenDurationSeconds: Long?,
-    textColor: Color = ViceColors.SecondaryText,
+    textColor: Color = LocalAuraPalette.current.secondaryText,
     fontFamily: FontFamily = NeutralSansFamily,
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 14.sp,
@@ -559,15 +563,15 @@ fun CallDurationText(
         if (label.isNotEmpty()) {
             Text(
                 text = label,
-                style = TextStyle(
+                style = accentStyle(textColor, enabled = textColor == LocalAuraPalette.current.primaryText ||
+                    textColor == LocalAuraPalette.current.secondaryText, base = TextStyle(
                     fontFamily = fontFamily,
                     fontSize = fontSize,
                     lineHeight = (fontSize.value + 4f).sp,
                     fontWeight = fontWeight,
                     fontFeatureSettings = "tnum",
                     platformStyle = AuraPlatformTextStyle
-                ),
-                color = textColor,
+                )),
                 maxLines = 1,
                 softWrap = false
             )
@@ -990,7 +994,7 @@ private fun CallerNameHeadline(
 
         Text(
             text = displayName,
-            style = TextStyle(
+            style = accentStyle(ink, enabled = ink == LocalAuraPalette.current.primaryText, base = TextStyle(
                 fontFamily = fontFamily,
                 fontWeight = fontWeight,
                 fontSize = chosenSizeSp.sp,
@@ -999,8 +1003,7 @@ private fun CallerNameHeadline(
                 lineBreak = LineBreak.Heading,
                 hyphens = Hyphens.None,
                 platformStyle = AuraPlatformTextStyle
-            ),
-            color = ink,
+            )),
             textAlign = textAlign,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis

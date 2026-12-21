@@ -1,6 +1,8 @@
 package com.aura.phone.core.designsystem.theme
 
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -68,7 +70,8 @@ object ViceGradients {
  * Quiet plum atmospheric canvas for utility screens.
  * Kept understated so typography and call semantics stay primary.
  */
-fun Modifier.vicePageBackground(): Modifier = drawWithCache {
+@Composable
+fun Modifier.vicePageBackground(): Modifier = if (LocalAuraPalette.current.isOled) background(Color.Black) else drawWithCache {
     val baseGradient = Brush.verticalGradient(
         0.0f to ViceColors.TopPlumWash,
         0.50f to ViceColors.PrimaryCanvas,
@@ -82,12 +85,13 @@ fun Modifier.vicePageBackground(): Modifier = drawWithCache {
 /**
  * Whisper-subtle twilight dusk horizon glow for bottom sheets/call stages.
  */
+@Composable
 fun Modifier.viceBottomAtmosphere(
     violetAlpha: Float = 0.07f,
     orchidAlpha: Float = 0.04f,
     @Suppress("UNUSED_PARAMETER") aquaAlpha: Float = 0f,
     @Suppress("UNUSED_PARAMETER") includeArtDecoHorizon: Boolean = false
-): Modifier = drawWithCache {
+): Modifier = if (LocalAuraPalette.current.isOled) this else drawWithCache {
     val bottomGlow = Brush.radialGradient(
         colors = listOf(
             ViceColors.SunsetViolet.copy(alpha = violetAlpha),

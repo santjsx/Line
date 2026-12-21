@@ -1,5 +1,6 @@
 package com.aura.phone.core.designsystem.components
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -100,15 +101,14 @@ fun SimSelectionDialog(
             ) {
                 Text(
                     text = "Choose calling SIM",
-                    style = TextStyle(
+                    style = accentStyle(palette.primaryText, base = TextStyle(
                         fontFamily = EditorialSerifFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 20.sp,
                         lineHeight = 25.sp,
                         letterSpacing = (-0.4).sp,
                         platformStyle = AuraPlatformTextStyle
-                    ),
-                    color = palette.primaryText,
+                    )),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -194,14 +194,13 @@ fun SimSelectionDialog(
                             ) {
                                 Text(
                                     text = formattedSlotIndex,
-                                    style = TextStyle(
+                                    style = accentStyle(if (isDefault) palette.characterPink else palette.accentPeach, base = TextStyle(
                                         fontFamily = EditorialSerifFamily,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 15.sp,
                                         fontFeatureSettings = "tnum",
                                         platformStyle = AuraPlatformTextStyle
-                                    ),
-                                    color = if (isDefault) palette.characterPink else palette.accentPeach,
+                                    )),
                                     modifier = Modifier.width(26.dp)
                                 )
                                 SimOrCarrierIcon(
@@ -213,14 +212,13 @@ fun SimSelectionDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = primaryLabel,
-                                        style = TextStyle(
+                                        style = accentStyle(palette.primaryText, enabled = isDefault, base = TextStyle(
                                             fontFamily = NeutralSansFamily,
                                             fontWeight = FontWeight.Medium,
                                             fontSize = 16.sp,
                                             lineHeight = 20.sp,
                                             platformStyle = AuraPlatformTextStyle
-                                        ),
-                                        color = palette.primaryText,
+                                        )),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -279,14 +277,13 @@ fun SimSelectionDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Use as default SIM",
-                                style = TextStyle(
+                                style = accentStyle(palette.primaryText, enabled = useAsDefault, base = TextStyle(
                                     fontFamily = NeutralSansFamily,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 14.sp,
                                     lineHeight = 18.sp,
                                     platformStyle = AuraPlatformTextStyle
-                                ),
-                                color = palette.primaryText,
+                                )),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

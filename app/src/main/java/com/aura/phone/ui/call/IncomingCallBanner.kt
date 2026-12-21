@@ -1,5 +1,6 @@
 package com.aura.phone.ui.call
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -115,8 +116,8 @@ fun IncomingCallBanner(
 
     val cardBrush = Brush.verticalGradient(
         colors = listOf(
-            ViceColors.ElevatedSurface,
-            ViceColors.PrimarySurface
+            LocalAuraPalette.current.elevatedSurface,
+            LocalAuraPalette.current.primarySurface
         )
     )
 
@@ -193,7 +194,7 @@ fun IncomingCallBanner(
                         fontFamily = NeutralSansFamily,
                         fontSize = 15.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = ViceColors.PrimaryText,
+                        style = accentStyle(LocalAuraPalette.current.primaryText),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

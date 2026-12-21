@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aura.phone.core.designsystem.theme.AuraTheme
+import com.aura.phone.core.designsystem.theme.ThemeMode
 import com.aura.phone.core.designsystem.theme.ViceGradients
 import com.aura.phone.core.model.CallCapabilities
 import com.aura.phone.core.model.CallSnapshot
@@ -46,7 +47,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-class ThreeModeIncomingUiTest {
+class OledThreeModeIncomingUiTest : ThreeModeIncomingUiTest() {
+    override val theme = ThemeMode.OLED_GRADIENT
+}
+
+open class ThreeModeIncomingUiTest {
+    protected open val theme = ThemeMode.VICE_CITY
+    private val prefix get() = if (theme == ThemeMode.OLED_GRADIENT) "oled_" else ""
+
 
     @get:Rule
     val compose = createComposeRule()
@@ -58,7 +66,7 @@ class ThreeModeIncomingUiTest {
         compose.waitForIdle()
         val bmp = compose.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap()
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "$name.png")
+            put(MediaStore.Images.Media.DISPLAY_NAME, "${prefix}$name.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
             put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/aura_redesign")
         }
@@ -78,7 +86,7 @@ class ThreeModeIncomingUiTest {
         var declined by mutableIntStateOf(0)
 
         compose.setContent {
-            AuraTheme(reducedMotion = true) {
+            AuraTheme(themeMode = theme, reducedMotion = true) {
                 IncomingCallScreen(
                     call = CallSnapshot(
                         id = callId,
@@ -179,7 +187,7 @@ class ThreeModeIncomingUiTest {
         var dismisses by mutableIntStateOf(0)
 
         compose.setContent {
-            AuraTheme(reducedMotion = true) {
+            AuraTheme(themeMode = theme, reducedMotion = true) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -252,7 +260,7 @@ class ThreeModeIncomingUiTest {
         compose.setContent {
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.4f)) {
-                AuraTheme(reducedMotion = true) {
+                AuraTheme(themeMode = theme, reducedMotion = true) {
                     IncomingCallScreen(
                         call = CallSnapshot(
                             id = "incoming-locked-poster",

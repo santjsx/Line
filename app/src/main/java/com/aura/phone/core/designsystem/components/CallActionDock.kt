@@ -1,10 +1,13 @@
 package com.aura.phone.core.designsystem.components
 
+import com.aura.phone.core.designsystem.theme.LocalAuraPalette
+import com.aura.phone.core.designsystem.theme.isOled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import com.aura.phone.core.designsystem.theme.iconInk
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -61,7 +64,11 @@ fun CallActionDock(
             actions.chunked(perRow).forEach { group ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     group.forEach { action ->
+                        val palette = LocalAuraPalette.current
                         val tint = when {
+                            palette.isOled && !action.enabled -> palette.tertiaryText.copy(alpha = 0.5f)
+                            palette.isOled && action.selected -> palette.accentOrchid
+                            palette.isOled -> palette.primaryText
                             !action.enabled -> Color(0xFFABB1BA)
                             action.selected -> Color(0xFF8FEED5)
                             else -> Color.White
@@ -70,7 +77,7 @@ fun CallActionDock(
                             .clickable(enabled = action.enabled, role = Role.Button, onClick = action.click)
                             .semantics { action.state?.let { stateDescription = it } }.padding(horizontal = 4.dp, vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Icon(painterResource(action.icon), null, tint = tint, modifier = Modifier.size(23.dp))
+                            Icon(painterResource(action.icon), null, tint = tint, modifier = Modifier.size(23.dp).iconInk(tint))
                             Spacer(Modifier.height(5.dp))
                             Text(
                                 text = action.label,

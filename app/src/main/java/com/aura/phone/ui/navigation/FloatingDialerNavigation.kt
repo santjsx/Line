@@ -1,5 +1,6 @@
 package com.aura.phone.ui.navigation
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -278,7 +279,7 @@ fun FloatingDialerNavigation(
                                 fontSize = 10.sp,
                                 lineHeight = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = labelTint,
+                                style = accentStyle(labelTint, enabled = isSelected),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Clip

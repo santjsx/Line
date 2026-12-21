@@ -1,5 +1,6 @@
 package com.aura.phone.ui.call
 
+import com.aura.phone.core.designsystem.theme.ThemeMode
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -43,7 +44,9 @@ import com.aura.phone.R
 import com.aura.phone.core.contacts.ContactResolutionState
 import com.aura.phone.core.designsystem.components.SimSelectionDialog
 import com.aura.phone.core.designsystem.components.prewarmPosterImage
-import com.aura.phone.core.designsystem.theme.AuraMidnight
+import com.aura.phone.core.designsystem.theme.LocalAuraPalette
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.aura.phone.core.designsystem.theme.AuraTheme
 import com.aura.phone.core.model.CallState
 import com.aura.phone.core.notification.CallNotificationManager
@@ -81,6 +84,9 @@ class CallActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (app.settingsRepository.currentTheme == ThemeMode.OLED_GRADIENT) {
+            window.setBackgroundDrawableResource(android.R.color.black)
+        }
         (app.presentationSurfaceAdapter as? AndroidPresentationSurfaceAdapter)?.attachCallActivity(this)
         syncCoordinatorDeviceState()
         if (savedInstanceState == null && handleCallIntent(intent, finishIfStale = true)) {
@@ -132,7 +138,10 @@ class CallActivity : ComponentActivity() {
                 controller.isAppearanceLightNavigationBars = false
             }
 
+            val theme by remember { app.settingsRepository.settings.map { it.themeMode }.distinctUntilChanged() }
+                .collectAsState(initial = app.settingsRepository.currentTheme)
             AuraTheme(
+                themeMode = theme,
                 reducedMotion = appSettings.reducedMotion
             ) {
                 val sessionState = uiState.sessionState
@@ -281,7 +290,7 @@ class CallActivity : ComponentActivity() {
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = surfaceAlpha },
-                    color = AuraMidnight
+                    color = LocalAuraPalette.current.callBackground
                 ) {
                     if (activeCall != null && activeCall.state != CallState.DISCONNECTED) {
                         key(activeCall.id) {

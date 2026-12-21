@@ -1,5 +1,6 @@
 package com.aura.phone.ui.contacts
 
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -657,7 +658,7 @@ fun ContactEditorOverlay(
                     text = if (isEditing) "Edit contact" else "New Contact",
                     fontFamily = EditorialSerifFamily,
                     fontSize = 21.sp,
-                    color = palette.primaryText,
+                    style = accentStyle(palette.primaryText),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1160,7 +1161,7 @@ fun ContactEditorOverlay(
                     showCustomLabelInput = false
                 },
                 containerColor = palette.bottomSheet,
-                title = { Text("Phone label", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+                title = { Text("Phone label", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         PHONE_TYPE_OPTIONS.forEachIndexed { optionIdx, (typeCode, optionLabel) ->
@@ -1250,7 +1251,7 @@ fun ContactEditorOverlay(
         AlertDialog(
             onDismissRequest = { showAccountPicker = false },
             containerColor = palette.bottomSheet,
-            title = { Text("Save contact to", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Save contact to", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     availableAccounts.forEachIndexed { idx, opt ->
@@ -1289,7 +1290,7 @@ fun ContactEditorOverlay(
         AlertDialog(
             onDismissRequest = { showPhotoSourceDialog = false },
             containerColor = palette.bottomSheet,
-            title = { Text("Contact photo", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Contact photo", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SegmentedListItem(
@@ -1370,7 +1371,7 @@ fun ContactEditorOverlay(
         AlertDialog(
             onDismissRequest = { showEmojiAvatarDialog = false },
             containerColor = palette.bottomSheet,
-            title = { Text("Choose emoji avatar", fontFamily = EditorialSerifFamily, color = palette.primaryText) },
+            title = { Text("Choose emoji avatar", fontFamily = EditorialSerifFamily, style = accentStyle(palette.primaryText)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     EDITOR_EMOJI_AVATARS.chunked(4).forEach { rowEmojis ->

@@ -1,5 +1,7 @@
 package com.aura.phone.core.designsystem.components
 
+import com.aura.phone.core.designsystem.theme.isOled
+import com.aura.phone.core.designsystem.theme.LocalAuraPalette
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -279,6 +281,10 @@ fun AtmosphericCanvas(
 
 @Composable
 private fun ViceFallbackPosterGradient() {
+    if (LocalAuraPalette.current.isOled) {
+        Box(Modifier.fillMaxSize().background(Color.Black))
+        return
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()

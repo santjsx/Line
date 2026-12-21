@@ -38,13 +38,12 @@ private fun paletteToColorScheme(palette: AuraPalette) = darkColorScheme(
 
 @Composable
 fun AuraTheme(
-    @Suppress("UNUSED_PARAMETER") themeMode: ThemeMode = ThemeMode.VICE_CITY,
+    themeMode: ThemeMode = ThemeMode.VICE_CITY,
     reducedMotion: Boolean = false,
     @Suppress("UNUSED_PARAMETER") forceDark: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    // Always enforce the single unified Vice City Signature palette across the application.
-    val palette = ViceCitySignaturePalette
+    val palette = themeMode.palette
 
     val context = LocalContext.current
     val systemReducedMotion = try {
@@ -71,7 +70,15 @@ fun AuraTheme(
         }
     }
 
-    val colorScheme = paletteToColorScheme(palette)
+    val colorScheme = androidx.compose.runtime.remember(palette) {
+        val scheme = paletteToColorScheme(palette)
+        if (palette.isOled) scheme.copy(
+            primary = palette.characterPink, surfaceTint = palette.primarySurface,
+            surfaceContainer = palette.elevatedSurface, surfaceContainerHigh = palette.elevatedSurface,
+            surfaceContainerHighest = palette.interactiveSurface, surfaceContainerLow = palette.primarySurface,
+            surfaceContainerLowest = palette.background, outlineVariant = palette.subtleOutline
+        ) else scheme
+    }
 
     CompositionLocalProvider(
         LocalAuraPalette provides palette,

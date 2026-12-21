@@ -1,5 +1,7 @@
 package com.aura.phone.ui.contacts
 
+import com.aura.phone.core.designsystem.theme.isOled
+import com.aura.phone.core.designsystem.theme.accentStyle
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -152,7 +154,7 @@ fun ContactCallHistorySheet(
                         fontFamily = EditorialSerifFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 24.sp,
-                        color = palette.primaryText,
+                        style = accentStyle(palette.primaryText),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -180,15 +182,20 @@ fun ContactCallHistorySheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(label, fontFamily = NeutralSansFamily, fontSize = 14.sp, color = palette.secondaryText)
+                        val statInk = if (palette.isOled) when (label) {
+                            "Incoming" -> palette.incomingMint
+                            "Outgoing" -> palette.outgoingLavender
+                            "Missed" -> palette.missedCallRed
+                            else -> palette.primaryText
+                        } else palette.primaryText
                         Text(
                             text = value,
-                            style = androidx.compose.ui.text.TextStyle(
+                            style = accentStyle(statInk, base = androidx.compose.ui.text.TextStyle(
                                 fontFamily = NeutralSansFamily,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                                 fontFeatureSettings = "tnum"
-                            ),
-                            color = palette.primaryText
+                            ))
                         )
                     }
                     if (idx < stats.lastIndex) {
@@ -279,7 +286,10 @@ fun ContactCallHistorySheet(
                                                 text = dirLabel,
                                                 fontFamily = NeutralSansFamily,
                                                 fontSize = 14.5.sp,
-                                                color = if (record.direction == CallDirection.MISSED) palette.missedCallRed else palette.primaryText,
+                                                style = accentStyle(
+                                                    if (record.direction == CallDirection.MISSED) palette.missedCallRed else palette.primaryText,
+                                                    enabled = record.direction != CallDirection.BLOCKED, accent = dirTint
+                                                ),
                                                 modifier = Modifier.weight(1f),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -345,7 +355,7 @@ fun ContactQrShareDialog(
             Text(
                 text = contact.displayName,
                 fontFamily = EditorialSerifFamily,
-                color = palette.primaryText,
+                style = accentStyle(palette.primaryText),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

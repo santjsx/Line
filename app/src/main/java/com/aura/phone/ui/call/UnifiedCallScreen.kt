@@ -1,5 +1,9 @@
 package com.aura.phone.ui.call
 
+import com.aura.phone.core.designsystem.theme.iconInk
+import com.aura.phone.core.designsystem.theme.accentStyle
+import com.aura.phone.core.designsystem.theme.LocalAuraPalette
+import com.aura.phone.core.designsystem.theme.isOled
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -354,9 +358,11 @@ fun UnifiedCallScreen(
     } else {
         resolvedPaletteState
     }
-    val callPalette = key(call.id) {
+    val oledDefault = LocalAuraPalette.current.isOled && !hasActivePoster &&
+        effectiveTargetPalette == CallControlPalette.Default
+    val callPalette = key(call.id, oledDefault) {
         rememberAnimatedCallControlPalette(
-            target = effectiveTargetPalette,
+            target = if (oledDefault) CallControlPalette.OledDefault else effectiveTargetPalette,
             reducedMotion = reducedMotion
         )
     }
@@ -422,7 +428,7 @@ fun UnifiedCallScreen(
                                 val secStatusColor = when (secondaryCall.state) {
                                     CallState.ON_HOLD -> callPalette.holdAccent
                                     CallState.ACTIVE -> ViceColors.AnswerCallGreen
-                                    else -> ViceColors.SunsetPeach
+                                    else -> LocalAuraPalette.current.accentPeach
                                 }
                                 val secLabel = when (secondaryCall.state) {
                                     CallState.ON_HOLD -> "On hold"
@@ -604,7 +610,7 @@ fun UnifiedCallScreen(
                     CallStatusHeaderBar(
                         call = call,
                         frozenDurationSeconds = frozenDurationSeconds,
-                        timerColor = ViceColors.PrimaryText,
+                        timerColor = LocalAuraPalette.current.primaryText,
                         showHorizonDivider = false,
                         modifier = Modifier
                             .statusBarsPadding()
@@ -666,7 +672,7 @@ fun UnifiedCallScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(ViceGradients.twilightCallBackground)
+                    .background(if (LocalAuraPalette.current.isOled) androidx.compose.ui.graphics.SolidColor(Color.Black) else ViceGradients.twilightCallBackground)
                     .modalTouchBoundary()
                     .testTag("poster_resolving_stage")
             ) {
@@ -685,7 +691,7 @@ fun UnifiedCallScreen(
                         CallStatusHeaderBar(
                             call = call,
                             frozenDurationSeconds = frozenDurationSeconds,
-                            timerColor = ViceColors.PrimaryText,
+                            timerColor = LocalAuraPalette.current.primaryText,
                             showHorizonDivider = true
                         )
                         Spacer(Modifier.height(28.dp))
@@ -694,7 +700,7 @@ fun UnifiedCallScreen(
                             fontFamily = EditorialSerifFamily,
                             fontSize = 32.sp,
                             lineHeight = 38.sp,
-                            color = ViceColors.PrimaryText,
+                            style = accentStyle(LocalAuraPalette.current.primaryText),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -704,7 +710,7 @@ fun UnifiedCallScreen(
                                 text = callerIdentity.formattedNumberWithLabel,
                                 fontFamily = NeutralSansFamily,
                                 fontSize = 14.sp,
-                                color = ViceColors.SecondaryText,
+                                color = LocalAuraPalette.current.secondaryText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -800,7 +806,7 @@ fun UnifiedCallScreen(
                     text = "Audio route",
                     fontFamily = EditorialSerifFamily,
                     fontSize = 24.sp,
-                    color = modalInk
+                    style = accentStyle(modalInk, enabled = oledDefault)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 if (availableEndpoints.isNotEmpty()) {
@@ -843,7 +849,7 @@ fun UnifiedCallScreen(
                                 fontFamily = NeutralSansFamily,
                                 fontSize = 15.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = rowInk,
+                                style = accentStyle(rowInk, enabled = isSelected && oledDefault),
                                 modifier = Modifier.weight(1f)
                             )
                             if (isSelected) {
@@ -891,7 +897,7 @@ fun UnifiedCallScreen(
                                 fontFamily = NeutralSansFamily,
                                 fontSize = 15.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = rowInk,
+                                style = accentStyle(rowInk, enabled = isSelected && oledDefault),
                                 modifier = Modifier.weight(1f)
                             )
                             if (isSelected) {
@@ -925,7 +931,7 @@ fun UnifiedCallScreen(
                     text = "Conference (${call.conferenceParticipants.size})",
                     fontFamily = EditorialSerifFamily,
                     fontSize = 24.sp,
-                    color = modalInk
+                    style = accentStyle(modalInk, enabled = oledDefault)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 call.conferenceParticipants.forEachIndexed { idx, participant ->
@@ -999,7 +1005,7 @@ fun UnifiedCallScreen(
                     text = "Quick reply",
                     fontFamily = EditorialSerifFamily,
                     fontSize = 24.sp,
-                    color = modalInk
+                    style = accentStyle(modalInk, enabled = oledDefault)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 quickReplies.forEachIndexed { idx, message ->
@@ -1079,7 +1085,7 @@ fun UnifiedCallScreen(
             onDismissRequest = { showNoteDialog = false },
             properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true),
             containerColor = modalContainer,
-            title = { Text("Call note", fontFamily = EditorialSerifFamily, color = modalInk) },
+            title = { Text("Call note", fontFamily = EditorialSerifFamily, style = accentStyle(modalInk, enabled = oledDefault)) },
             text = {
                 TextField(
                     value = draftNote,
@@ -1114,7 +1120,7 @@ fun UnifiedCallScreen(
             onDismissRequest = { showReminderDialog = false },
             properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true),
             containerColor = modalContainer,
-            title = { Text("Remind me", fontFamily = EditorialSerifFamily, color = modalInk) },
+            title = { Text("Remind me", fontFamily = EditorialSerifFamily, style = accentStyle(modalInk, enabled = oledDefault)) },
             text = {
                 Column(modifier = Modifier.imePadding()) {
                     Text(
@@ -1145,7 +1151,7 @@ fun UnifiedCallScreen(
                                     fontFamily = NeutralSansFamily,
                                     fontSize = 13.sp,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (isSelected) callPalette.accentPrimary else modalInk
+                                    style = accentStyle(if (isSelected) callPalette.accentPrimary else modalInk, enabled = isSelected && oledDefault)
                                 )
                             }
                         }
@@ -1938,7 +1944,7 @@ internal fun CallCircleGlyph(
             tint = tint,
             modifier = modifier.size(size)
         )
-        CallCircleGlyphKind.SPEAKER -> Canvas(modifier = modifier.size(size)) {
+        CallCircleGlyphKind.SPEAKER -> Canvas(modifier = modifier.size(size).iconInk(tint)) {
             val s = this.size.minDimension / 24f
             val body = Path().apply {
                 moveTo(3.2f * s, 9.2f * s)
@@ -1972,7 +1978,7 @@ internal fun CallCircleGlyph(
                 )
             }
         }
-        CallCircleGlyphKind.MIC, CallCircleGlyphKind.MIC_OFF -> Canvas(modifier = modifier.size(size)) {
+        CallCircleGlyphKind.MIC, CallCircleGlyphKind.MIC_OFF -> Canvas(modifier = modifier.size(size).iconInk(tint)) {
             val s = this.size.minDimension / 24f
             val strokeW = 1.9f * s
             drawRoundRect(
@@ -2014,14 +2020,14 @@ internal fun CallCircleGlyph(
                 )
             }
         }
-        CallCircleGlyphKind.MORE -> Canvas(modifier = modifier.size(size)) {
+        CallCircleGlyphKind.MORE -> Canvas(modifier = modifier.size(size).iconInk(tint)) {
             val s = this.size.minDimension / 24f
             val r = 1.85f * s
             listOf(5.5f, 12.0f, 18.5f).forEach { x ->
                 drawCircle(color = tint, radius = r, center = Offset(x * s, 12f * s))
             }
         }
-        CallCircleGlyphKind.KEYPAD -> Canvas(modifier = modifier.size(size)) {
+        CallCircleGlyphKind.KEYPAD -> Canvas(modifier = modifier.size(size).iconInk(tint)) {
             val s = this.size.minDimension / 24f
             val r = 2.0f * s
             val coords = listOf(5.8f, 12.0f, 18.2f)
@@ -2059,9 +2065,10 @@ private fun CallControlCircleButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val focused by interactionSource.collectIsFocusedAsState()
 
-    val defaultFill = remember(palette) {
+    val surface = LocalAuraPalette.current.secondarySurface
+    val defaultFill = remember(palette, surface) {
         if (palette == CallControlPalette.Default) {
-            ViceColors.SecondarySurface.copy(alpha = 0.88f)
+            surface.copy(alpha = 0.88f)
         } else {
             lerp(
                 palette.chipBg,
@@ -2578,7 +2585,7 @@ private fun ActiveCallControlPanel(
                         val secStatusColor = when (secondaryCall.state) {
                             CallState.ON_HOLD -> palette.holdAccent
                             CallState.ACTIVE -> ViceColors.AnswerCallGreen
-                            else -> ViceColors.SunsetPeach
+                            else -> LocalAuraPalette.current.accentPeach
                         }
                         val secStatus = when (secondaryCall.state) {
                             CallState.ON_HOLD -> "On hold"
@@ -2829,7 +2836,7 @@ private fun ActiveCallControlPanel(
                                     val keyInteraction = remember { MutableInteractionSource() }
                                     val keyPressed by keyInteraction.collectIsPressedAsState()
                                     val defaultKeyBg = if (palette == CallControlPalette.Default) {
-                                        ViceColors.SecondarySurface.copy(alpha = 0.88f)
+                                        LocalAuraPalette.current.secondarySurface.copy(alpha = 0.88f)
                                     } else {
                                         palette.chipBg.copy(alpha = 0.84f)
                                     }
@@ -2890,15 +2897,14 @@ private fun ActiveCallControlPanel(
                                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                                 Text(
                                                     text = key.digit.toString(),
-                                                    style = androidx.compose.ui.text.TextStyle(
+                                                    style = accentStyle(inkPrimary, enabled = inkPrimary == LocalAuraPalette.current.primaryText, base = androidx.compose.ui.text.TextStyle(
                                                         fontFamily = EditorialSerifFamily,
                                                         fontWeight = FontWeight.Medium,
                                                         fontSize = digitFontSize,
                                                         lineHeight = (digitFontSize.value + 2f).sp,
                                                         fontFeatureSettings = "tnum",
                                                         platformStyle = AuraPlatformTextStyle
-                                                    ),
-                                                    color = inkPrimary,
+                                                    )),
                                                     maxLines = 1
                                                 )
                                                 Box(modifier = Modifier.height(lettersBoxHeight), contentAlignment = Alignment.Center) {
