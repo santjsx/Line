@@ -992,4 +992,37 @@ class CallPresentationCoordinatorTest {
         assertEquals(launchesBeforeLeave, surface.fullScreenLaunchCount)
         assertMutualExclusivityInvariant(coord, surface)
     }
+
+    @Test
+    fun stoppedLockedRingingCallKeepsFullScreenIntentFallbackUntilVisible() = runTest {
+        val registry = CallRegistry()
+        val surface = FakeSurfaceAdapter()
+        val coord = CallPresentationCoordinator(registry, surface, FakeSettingsRepo(), CallingDiagnostics(true), backgroundScope)
+
+        coord.onDeviceStateChanged(isLocked = true, isScreenInteractive = false)
+        val id = registry.registerCall(mockCall(Call.STATE_RINGING, number = "5550701", incoming = true))
+        coord.onCallAdded(id)
+        val launches = surface.fullScreenLaunchCount
+
+        // CallActivity becomes visible, clearing the initial FSI popup, then OEM pocket mode stops it.
+        coord.onCallActivityVisibilityChanged(true, id)
+        assertFalse(surface.isPopupVisible)
+        coord.onCallActivityVisibilityChanged(false, id)
+
+        assertTrue(surface.isPopupVisible)
+        assertTrue(surface.popupUsesFsi)
+        assertEquals(launches, surface.fullScreenLaunchCount)
+        val recoveryGen = coord.state.value.generation
+        assertEquals(IntentValidationResult.VALID_LIVE, coord.onCallActivityCreated(id, recoveryGen))
+
+        // Caller lookup update while waiting must not downgrade or spam another popup.
+        val popups = surface.popupShowCount
+        coord.reconcileNow("caller_details")
+        assertEquals(popups, surface.popupShowCount)
+        assertTrue(surface.popupUsesFsi)
+
+        coord.onCallActivityVisibilityChanged(true, id)
+        assertFalse(surface.isPopupVisible)
+        assertMutualExclusivityInvariant(coord, surface)
+    }
 }

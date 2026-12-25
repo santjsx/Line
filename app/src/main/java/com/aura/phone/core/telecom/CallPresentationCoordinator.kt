@@ -623,13 +623,18 @@ class CallPresentationCoordinator(
                     useFullScreenIntent = false,
                     reason = if (dismissedInAppBanner) "in_app_banner_dismissed_to_notif" else "minimized_to_notif"
                 )
-                alreadyRequested && plan.bannerTarget == IncomingBannerTarget.NONE -> IncomingPresentationPlan(
-                    decision = IncomingPresentationDecision.SAFE_NOTIFICATION_FALLBACK,
-                    foregroundContext = plan.foregroundContext,
-                    bannerTarget = IncomingBannerTarget.SYSTEM_NOTIFICATION_BANNER,
-                    useFullScreenIntent = false,
-                    reason = "already_requested_fullscreen_fallback"
-                )
+                alreadyRequested && plan.bannerTarget == IncomingBannerTarget.NONE -> {
+                    val keepLockedFsi = locked && plan.useFullScreenIntent
+                    IncomingPresentationPlan(
+                        decision = if (keepLockedFsi) IncomingPresentationDecision.LOCKED_FULLSCREEN
+                        else IncomingPresentationDecision.SAFE_NOTIFICATION_FALLBACK,
+                        foregroundContext = plan.foregroundContext,
+                        bannerTarget = IncomingBannerTarget.SYSTEM_NOTIFICATION_BANNER,
+                        useFullScreenIntent = keepLockedFsi,
+                        reason = if (keepLockedFsi) "already_requested_locked_fsi_fallback"
+                        else "already_requested_fullscreen_fallback"
+                    )
+                }
                 else -> plan
             }
 
@@ -679,7 +684,9 @@ class CallPresentationCoordinator(
                         lastError = null
                     )
                 } else {
-                    val signature = "${primaryCall.id}|${primaryCall.displayName}|${primaryCall.number}|${primaryCall.networkCallerId}|${primaryCall.isSavedContact}"
+                    val keepFsi = resolvedPlan.useFullScreenIntent
+                    val signature = "${primaryCall.id}|${primaryCall.displayName}|${primaryCall.number}|${primaryCall.networkCallerId}|${primaryCall.isSavedContact}" +
+                        if (keepFsi) "|fsi" else ""
                     val needsPost = !_state.value.isPopupAttached ||
                         _state.value.attachedPopupCallId != primaryCall.id ||
                         (_state.value.popupSignature != signature && primaryCall.id !in _state.value.pendingAnswerCallIds)
@@ -690,7 +697,7 @@ class CallPresentationCoordinator(
                         } else {
                             nextGenerationLocked()
                         }
-                        val posted = surface.showIncomingPopup(primaryCall, gen, useFullScreenIntent = false)
+                        val posted = surface.showIncomingPopup(primaryCall, gen, useFullScreenIntent = keepFsi)
                         if (posted) {
                             _state.value = _state.value.copy(
                                 mode = CallPresentationMode.INCOMING_POPUP,
