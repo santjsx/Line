@@ -109,7 +109,7 @@ open class ThreeModeIncomingUiTest {
         compose.waitForIdle()
         compose.onNodeWithText("Incoming call").assertIsDisplayed()
         compose.onNodeWithText("Lucia Caminos").assertIsDisplayed()
-        compose.onNodeWithText("slide to answer").assertIsDisplayed()
+        compose.onNodeWithText("Slide to answer").assertIsDisplayed()
         val remindNode = compose.onNodeWithTag("incoming_remind_me_button").assertIsDisplayed()
         val lockedDeclineNode = compose.onNodeWithTag("incoming_locked_decline").assertIsDisplayed()
         val messageNode = compose.onNodeWithTag("incoming_message_button").assertIsDisplayed()
@@ -285,7 +285,7 @@ open class ThreeModeIncomingUiTest {
         compose.onNodeWithText("Remind me").assertIsDisplayed()
         compose.onNodeWithText("Decline").assertIsDisplayed()
         compose.onNodeWithText("Message").assertIsDisplayed()
-        compose.onNodeWithText("slide to answer").assertIsDisplayed()
+        compose.onNodeWithText("Slide to answer").assertIsDisplayed()
         saveScreenshot("mode_a_locked_poster")
 
         compose.onNodeWithTag("incoming_locked_decline").performClick()

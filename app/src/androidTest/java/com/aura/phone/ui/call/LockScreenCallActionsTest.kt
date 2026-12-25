@@ -122,7 +122,7 @@ class LockScreenCallActionsTest {
         val handle = compose.onNodeWithTag("incoming_slide_handle")
         track.assertIsDisplayed()
         handle.assertIsDisplayed()
-        compose.onNodeWithText("slide to answer").assertIsDisplayed()
+        compose.onNodeWithText("Slide to answer").assertIsDisplayed()
         compose.onNodeWithText("Remind me").assertIsDisplayed()
         compose.onNodeWithText("Message").assertIsDisplayed()
 

@@ -1450,9 +1450,9 @@ private fun LockedSlideToAnswerStage(
         }
     }
 
-    val trackHeight = 76.dp
-    val handleSize = 64.dp
-    val trackInnerPadding = 6.dp
+    val trackHeight = 84.dp
+    val handleSize = 68.dp
+    val trackInnerPadding = 8.dp
     val physicalSign = if (isRtl) -1f else 1f
 
     Column(
@@ -1460,7 +1460,7 @@ private fun LockedSlideToAnswerStage(
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp)
-            .padding(bottom = 28.dp)
+            .padding(bottom = 36.dp)
             .testTag("incoming_locked_stage"),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -1499,17 +1499,22 @@ private fun LockedSlideToAnswerStage(
             )
         }
 
-        Spacer(modifier = Modifier.height(26.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(trackHeight)
-                .clip(CircleShape)
-                .background(palette.chipBg.copy(alpha = 0.56f))
-                .testTag("incoming_slide_to_answer_track"),
-            contentAlignment = Alignment.CenterStart
+                .padding(horizontal = 24.dp)
         ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(trackHeight)
+                    .clip(CircleShape)
+                    .background(lerp(palette.chipBg, palette.chipSelectedBg, 0.22f))
+                    .testTag("incoming_slide_to_answer_track"),
+                contentAlignment = Alignment.CenterStart
+            ) {
             val trackWidthPx = with(density) { maxWidth.toPx() }
             val handlePx = with(density) { handleSize.toPx() }
             val paddingPx = with(density) { trackInnerPadding.toPx() }
@@ -1536,27 +1541,36 @@ private fun LockedSlideToAnswerStage(
             )
             val thresholdReached = progress >= SLIDE_TO_ANSWER_COMMIT_FRACTION
 
+            val slideLabel = if (isAnswerPending || snappedToEnd) "Answering…" else stringResource(R.string.slide_to_answer)
             Row(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .align(Alignment.Center)
-                    .padding(horizontal = handleSize + 12.dp),
+                    .padding(start = trackInnerPadding + handleSize, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
             ) {
                 Text(
-                    text = if (isAnswerPending || snappedToEnd) "Answering…" else "slide to answer",
-                    fontFamily = NeutralSansFamily,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.2.sp,
-                    color = palette.inkPrimary.copy(alpha = 0.86f * labelAlpha)
+                    text = slideLabel,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = accentStyle(
+                        ink = palette.inkPrimary.copy(alpha = 0.86f * labelAlpha),
+                        enabled = palette.inkPrimary == LocalAuraPalette.current.primaryText,
+                        base = androidx.compose.ui.text.TextStyle(
+                            fontFamily = NeutralSansFamily,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.2.sp
+                        )
+                    )
                 )
                 if (!isAnswerPending && !snappedToEnd) {
                     LineIcon(
                         iconRes = R.drawable.ic_line_chevron_right,
                         contentDescription = null,
-                        tint = palette.inkSecondary.copy(alpha = 0.56f * labelAlpha),
-                        modifier = Modifier.size(16.dp)
+                        tint = palette.inkSecondary.copy(alpha = 0.72f * labelAlpha),
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -1708,6 +1722,7 @@ private fun LockedSlideToAnswerStage(
                     )
                 }
             }
+        }
         }
     }
 }
