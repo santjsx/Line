@@ -94,7 +94,7 @@ export function ContactPostersSection() {
 
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-1 grid grid-cols-3 rounded-full bg-[#FFD29C]"
+              className="pointer-events-none absolute inset-1 z-20 grid grid-cols-3 rounded-full bg-[#FFD29C]"
               style={{
                 clipPath: `inset(0 ${clipRight}% 0 ${clipLeft}% round 9999px)`,
                 transition: "clip-path 240ms cubic-bezier(0.23, 1, 0.32, 1)",
